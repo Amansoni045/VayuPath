@@ -2,7 +2,7 @@
 
 Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2.5? Would leaving later help more? VayuPath aims to compare those choices using air-quality forecasts, travel time and uncertainty. The planned exposure index is an estimate, not a medical dose.
 
-**Week 0 · Hourly collector.** Live OpenAQ discovery and transactional writes tested. GitHub Actions runs the collector hourly at :17 UTC (:47 IST). Forecasting and routing are planned.
+**Week 0 · Hourly collector.** Live OpenAQ discovery and transactional writes tested. GitHub Actions requests collection at :17 and :41 UTC (:47 and :11 IST). Each run checks the actual UTC hour and fetches only missing city batches. Both triggers can be delayed or skipped. Forecasting and routing are planned.
 
 ## Start here
 

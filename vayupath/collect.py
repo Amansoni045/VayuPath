@@ -71,39 +71,52 @@ def collect_air(session, city, stations, openaq_key, cpcb_key):
     return "cpcb", fetched, raw, report, fresh
 
 
+def pending_batches(db, slot):
+    """A committed air snapshot from either provider covers that city for the hour."""
+    saved = db.execute("SELECT city, source FROM snapshots WHERE slot = %s", (slot,))
+    done = {(city, "air" if source in ("openaq", "cpcb") else source)
+            for city, source in saved}
+    return [(city, kind) for city in CITIES for kind in ("air", "open_meteo")
+            if (city, kind) not in done]
+
+
 def main():
     openaq_key = os.environ.get("OPENAQ_API_KEY")
     key = os.environ["DATA_GOV_IN_API_KEY"]
     slot = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     failures = 0
     with client() as session, psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
-        try:
-            stations = discover_stations(session, openaq_key)
-        except Exception as exc:
-            print("OpenAQ discovery failed", type(exc).__name__)
-            stations = {}
-        for city in CITIES:
-            for source in ("air", "open_meteo"):
-                try:
-                    if source == "air":
-                        source, fetched, raw, report, rows = collect_air(
-                            session, city, stations.get(city), openaq_key, key
-                        )
-                    else:
-                        raw = weather_snapshot(session, city)
-                        fetched = datetime.now(UTC)
-                        rows = clean_weather(raw, fetched)
-                        report = {"hours": len(rows), "requested_lat_lon": CITIES[city]}
-                    if not rows:
-                        print(city, source, "no usable rows", report)
-                        failures += 1
-                        continue
-                    status = save(db, source, city, slot, fetched, raw, report, rows)
-                    print(city, source, status, report)
-                except Exception as exc:
-                    # Isolate failures without sending request URLs or database details to CI.
-                    print(city, source, "failed", type(exc).__name__)
+        pending = pending_batches(db, slot)
+        print(slot.isoformat(), len(pending), "pending batches")
+        if not pending:
+            return
+        stations = {}
+        if any(kind == "air" for _, kind in pending):
+            try:
+                stations = discover_stations(session, openaq_key)
+            except Exception as exc:
+                print("OpenAQ discovery failed", type(exc).__name__)
+        for city, source in pending:
+            try:
+                if source == "air":
+                    source, fetched, raw, report, rows = collect_air(
+                        session, city, stations.get(city), openaq_key, key
+                    )
+                else:
+                    raw = weather_snapshot(session, city)
+                    fetched = datetime.now(UTC)
+                    rows = clean_weather(raw, fetched)
+                    report = {"hours": len(rows), "requested_lat_lon": CITIES[city]}
+                if not rows:
+                    print(city, source, "no usable rows", report)
                     failures += 1
+                    continue
+                status = save(db, source, city, slot, fetched, raw, report, rows)
+                print(city, source, status, report)
+            except Exception as exc:
+                # Isolate failures without sending request URLs or database details to CI.
+                print(city, source, "failed", type(exc).__name__)
+                failures += 1
     if failures:
         raise SystemExit(f"{failures} source/city batches failed")
 

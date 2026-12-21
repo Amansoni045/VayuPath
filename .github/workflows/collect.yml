@@ -2,7 +2,8 @@ name: Collect VayuPath snapshots
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 * * * *'  # Every hour at :17 UTC (:47 IST)
+    # A second chance in the same UTC hour if the first trigger is late or missed.
+    - cron: '17,41 * * * *'
 permissions:
   contents: read
 concurrency:
