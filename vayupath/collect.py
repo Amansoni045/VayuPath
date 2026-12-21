@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .quality import clean_air, clean_weather
-from .sources import CITIES, air_snapshot, client, weather_snapshot
+from .quality import MAX_AGE, clean_air, clean_openaq, clean_weather
+from .sources import CITIES, air_snapshot, client, discover_stations, openaq_snapshot, weather_snapshot
 
 
 def save(db, source, city, slot, fetched_at, raw, report, rows):
@@ -22,7 +22,20 @@ def save(db, source, city, slot, fetched_at, raw, report, rows):
         if result is None:
             return "already stored"
         snapshot_id = result[0]
-        if source == "cpcb":
+        if source == "openaq":
+            cursor.executemany("""
+                INSERT INTO openaq_stations (location_id, station, city, latitude, longitude)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (location_id) DO UPDATE SET station = excluded.station,
+                    city = excluded.city, latitude = excluded.latitude, longitude = excluded.longitude
+            """, [(loc, name, city, lat, lon) for loc, name, lat, lon, *_ in rows])
+            cursor.executemany("""
+                INSERT INTO openaq_pm25
+                    (snapshot_id, location_id, sensor_id, measured_at, pm25_ug_m3)
+                VALUES (%s, %s, %s, %s, %s)
+            """, [(snapshot_id, loc, sensor, ts, value)
+                  for loc, _, _, _, sensor, ts, value in rows])
+        elif source == "cpcb":
             cursor.executemany(
                 "INSERT INTO cpcb_averages (snapshot_id, station, updated_at, reported_avg) "
                 "VALUES (%s, %s, %s, %s)",
@@ -37,18 +50,45 @@ def save(db, source, city, slot, fetched_at, raw, report, rows):
     return "stored"
 
 
+def collect_air(session, city, stations, openaq_key, cpcb_key):
+    """Fallback per city only when no eligible primary reading remains."""
+    primary = {"discovery_failed": True}
+    if stations is not None:
+        raw = openaq_snapshot(session, openaq_key, stations)
+        fetched = datetime.now(UTC)
+        rows, primary = clean_openaq(raw, city, fetched)
+        if rows:
+            return "openaq", fetched, raw, primary, rows
+
+    print(city, "switching to CPCB", primary)
+    raw = air_snapshot(session, cpcb_key, city)
+    fetched = datetime.now(UTC)
+    rows, report = clean_air(raw, city, fetched)
+    fresh = [row for row in rows if fetched - row[1] <= MAX_AGE]
+    if len(fresh) < len(rows):
+        report["rejected"]["stale"] = len(rows) - len(fresh)
+    report.update(openaq=primary, accepted=len(fresh), stations=len({r[0] for r in fresh}))
+    return "cpcb", fetched, raw, report, fresh
+
+
 def main():
+    openaq_key = os.environ.get("OPENAQ_API_KEY")
     key = os.environ["DATA_GOV_IN_API_KEY"]
     slot = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     failures = 0
     with client() as session, psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
+        try:
+            stations = discover_stations(session, openaq_key)
+        except Exception as exc:
+            print("OpenAQ discovery failed", type(exc).__name__)
+            stations = {}
         for city in CITIES:
-            for source in ("cpcb", "open_meteo"):
+            for source in ("air", "open_meteo"):
                 try:
-                    if source == "cpcb":
-                        raw = air_snapshot(session, key, city)
-                        fetched = datetime.now(UTC)
-                        rows, report = clean_air(raw, city, fetched)
+                    if source == "air":
+                        source, fetched, raw, report, rows = collect_air(
+                            session, city, stations.get(city), openaq_key, key
+                        )
                     else:
                         raw = weather_snapshot(session, city)
                         fetched = datetime.now(UTC)

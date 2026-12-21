@@ -2,7 +2,7 @@
 
 Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2.5? Would leaving later help more? VayuPath aims to compare those choices using air-quality forecasts, travel time and uncertainty. The planned exposure index is an estimate, not a medical dose.
 
-**Week 0 · Collector written, untested and inactive.** No live data, model, route recommendations or measured results yet.
+**Week 0 · Manual collector.** Live OpenAQ discovery and transactional writes tested. Scheduling is disabled. Forecasting and routing are planned.
 
 ## Start here
 
@@ -10,7 +10,7 @@ Read [the first lesson](docs/01-snapshots.md) alongside the code. Nothing needs 
 
 | File | Responsibility |
 | --- | --- |
-| [sources.py](vayupath/sources.py) | Fetch CPCB PM2.5 records and city weather forecasts with bounded retries |
+| [sources.py](vayupath/sources.py) | Discover OpenAQ monitors, fetch PM2.5, CPCB fallback and weather |
 | [quality.py](vayupath/quality.py) | Validate fields, convert times and count rejected records |
 | [schema.sql](sql/schema.sql) | Keep raw snapshots and typed records in PostgreSQL |
 | [collect.py](vayupath/collect.py) | Coordinate one collection batch and isolate failures by city and source |
@@ -21,14 +21,20 @@ The first six cities are Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Fa
 
 ## Data and validation
 
-- [CPCB via data.gov.in](https://www.data.gov.in/resource/real-time-air-quality-index-various-locations) supplies the proposed snapshot feed. Check a real response for city filters, timestamp format, station coordinates, pollutant units and averaging window before modelling. An hourly refresh alone cannot establish an hourly concentration.
+- [CPCB via data.gov.in](https://www.data.gov.in/resource/real-time-air-quality-index-various-locations) supplies fallback averages. Check a real response for city filters, timestamp format, station coordinates, pollutant units and averaging window before modelling. An hourly refresh alone cannot establish an hourly concentration.
 - [Open-Meteo](https://open-meteo.com/en/docs) supplies weather forecasts. Store the next 24 whole UTC hours separately for each retrieval.
-- [OpenAQ](https://docs.openaq.org/) is planned for historical measurements. Verify comparability and station identities before combining sources.
+- [OpenAQ](https://docs.openaq.org/) is the primary source. Discover fixed CPCB monitors in the NCR bounding box, match city labels in station names, then join latest records to PM2.5 sensor IDs. Unrecognised city labels are skipped. Both delivery channels can share upstream failures.
 - [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) are the planned source for roads and land use.
 
-## Later verification
+## Choosing the air source
 
-Once ready to run, use Python 3.12 and install requirements.txt in an isolated environment. Run `python -m unittest discover -s tests` first. Review the source fields with a sample before connecting storage. Apply sql/schema.sql to a dedicated PostgreSQL database. Supply DATA_GOV_IN_API_KEY and DATABASE_URL through environment variables or GitHub Actions secrets. The example file only lists names. No .env loader is included.
+Keep the newest valid OpenAQ reading per location, in µg/m³, at most three hours old. A partial city stays on OpenAQ. If discovery fails or a city has no valid fresh readings, try data.gov.in for that city. If both fail, flag that batch and continue. Never substitute CPCB averages for verified PM2.5 concentrations in training.
+
+The station registry holds metadata for accepted locations. The snapshot stores the selected PM2.5 payloads and discovery metadata, including stale stations. Query `first_seen_pm25` for OpenAQ and `first_seen_air` for CPCB only. Filter by `available_at` when rebuilding features. A latest reading is not necessarily a one-hour mean.
+
+## Running manually
+
+Once ready to run, use Python 3.12 and install requirements.txt in an isolated environment. Run `python -m unittest discover -s tests` first. Review the source fields with a sample before connecting storage. Apply sql/schema.sql to a dedicated PostgreSQL database. Supply OPENAQ_API_KEY, DATA_GOV_IN_API_KEY and DATABASE_URL through environment variables or GitHub Actions secrets. The example file only lists names. No .env loader is included.
 
 One invocation of `python -m vayupath.collect` attempts one batch. Before scheduling, inspect two consecutive hourly batches, retry one within its hour, check freshness and missing fields, and estimate monthly database growth. Decide on retention and archival before enabling automation. No paid services are required to study the code.
 

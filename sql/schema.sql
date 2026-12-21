@@ -32,3 +32,32 @@ CREATE TABLE IF NOT EXISTS weather_forecasts (
     variables jsonb NOT NULL,
     PRIMARY KEY (snapshot_id, valid_at)
 );
+
+-- Upgrade the Week 0 source constraint in place. Apply the file in one transaction.
+ALTER TABLE snapshots DROP CONSTRAINT IF EXISTS snapshots_source_check;
+ALTER TABLE snapshots ADD CONSTRAINT snapshots_source_check
+    CHECK (source IN ('openaq', 'cpcb', 'open_meteo'));
+
+CREATE TABLE IF NOT EXISTS openaq_stations (
+    location_id bigint PRIMARY KEY,
+    station text NOT NULL,
+    city text NOT NULL,
+    latitude double precision NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude double precision NOT NULL CHECK (longitude BETWEEN -180 AND 180)
+);
+
+-- Keep CPCB reported averages separate until units and averaging windows are verified.
+CREATE TABLE IF NOT EXISTS openaq_pm25 (
+    snapshot_id bigint NOT NULL REFERENCES snapshots(id),
+    location_id bigint NOT NULL REFERENCES openaq_stations(location_id),
+    sensor_id bigint NOT NULL,
+    measured_at timestamptz NOT NULL,
+    pm25_ug_m3 double precision NOT NULL CHECK (pm25_ug_m3 >= 0 AND pm25_ug_m3 < 'Infinity'),
+    PRIMARY KEY (snapshot_id, location_id)
+);
+
+CREATE OR REPLACE VIEW first_seen_pm25 AS
+SELECT DISTINCT ON (sensor_id, measured_at)
+    city, location_id, sensor_id, measured_at, pm25_ug_m3, fetched_at AS available_at
+FROM openaq_pm25 JOIN snapshots ON snapshots.id = snapshot_id
+ORDER BY sensor_id, measured_at, fetched_at, snapshot_id;

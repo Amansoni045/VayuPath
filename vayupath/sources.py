@@ -27,6 +27,8 @@ VARIABLES = {
 
 def client():
     session = requests.Session()
+    # Identify the collector explicitly. CPCB timed out with the default requests user agent.
+    session.headers["User-Agent"] = "VayuPath/0.1 (+https://github.com/Amansoni045/VayuPath)"
     retry = Retry(total=3, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504])
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session
@@ -67,3 +69,75 @@ def weather_snapshot(session, city):
         "hourly": ",".join(VARIABLES), "wind_speed_unit": "ms",
         "forecast_hours": 26,
     })
+
+
+OPENAQ = "https://api.openaq.org/v3"
+NCR_BBOX = "76.8,28.2,77.7,28.95"  # west, south, east, north
+
+
+def openaq_pages(session, key, path, **params):
+    """Send the OpenAQ credential only to OpenAQ, never the shared session."""
+    if not key:
+        raise ValueError("Missing OPENAQ_API_KEY")
+    for page in range(1, 21):
+        response = session.get(
+            f"{OPENAQ}/{path}", headers={"X-API-Key": key},
+            params={**params, "limit": 1000, "page": page},
+            timeout=(5, 15), allow_redirects=False,
+        )
+        response.raise_for_status()
+        data = response.json()
+        results = data["results"]
+        if not isinstance(results, list):
+            raise ValueError("Invalid OpenAQ results")
+        yield from results
+        if not results or page * data["meta"]["limit"] >= data["meta"]["found"]:
+            return
+    raise ValueError("Incomplete OpenAQ pagination")
+
+
+def station_city(name):
+    # OpenAQ locality is often null. Match whole city labels, including New Delhi.
+    labels = [part.strip() for part in name.rsplit(" - ", 1)[0].split(",")]
+    for label in reversed(labels):
+        if label == "New Delhi":
+            return "Delhi"
+        if label in CITIES:
+            return label
+
+
+def discover_stations(session, key):
+    stations = {city: {} for city in CITIES}
+    for loc in openaq_pages(session, key, "locations", bbox=NCR_BBOX, parameters_id=2):
+        if (loc["country"]["code"] != "IN" or loc["provider"]["name"] != "CPCB"
+                or loc["isMobile"] or not loc["isMonitor"]):
+            continue
+        city = station_city(loc["name"])
+        if not city:
+            continue
+        sensors = [s for s in loc["sensors"] if s["parameter"]["name"] == "pm25"]
+        if sensors:
+            stations[city][loc["id"]] = {
+                "id": loc["id"], "name": loc["name"], "coordinates": loc["coordinates"],
+                "sensors": sensors, "last": (loc.get("datetimeLast") or {}).get("utc"),
+            }
+    return stations
+
+
+def openaq_snapshot(session, key, stations):
+    """One request per location. Keep only the selected PM2.5 sensor payloads."""
+    from time import monotonic, sleep
+
+    snapshot = []
+    for station in stations.values():
+        start = monotonic()
+        item = {"station": station, "readings": []}
+        ids = {s["id"] for s in station["sensors"]}
+        try:
+            latest = openaq_pages(session, key, f"locations/{station['id']}/latest")
+            item["readings"] = [r for r in latest if r["sensorsId"] in ids]
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            item["error"] = type(exc).__name__
+        snapshot.append(item)
+        sleep(max(0, 1.1 - (monotonic() - start)))
+    return snapshot
