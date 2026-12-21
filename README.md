@@ -1,1 +1,43 @@
 # VayuPath
+
+Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2.5? Would leaving later help more? VayuPath aims to compare those choices using air-quality forecasts, travel time and uncertainty. The planned exposure index is an estimate, not a medical dose.
+
+**Week 0 · Collector written, untested and inactive.** No live data, model, route recommendations or measured results yet.
+
+## Start here
+
+Read [the first lesson](docs/01-snapshots.md) alongside the code. Nothing needs to run for this walkthrough.
+
+| File | Responsibility |
+| --- | --- |
+| [sources.py](vayupath/sources.py) | Fetch CPCB PM2.5 records and city weather forecasts with bounded retries |
+| [quality.py](vayupath/quality.py) | Validate fields, convert times and count rejected records |
+| [schema.sql](sql/schema.sql) | Keep raw snapshots and typed records in PostgreSQL |
+| [collect.py](vayupath/collect.py) | Coordinate one collection batch and isolate failures by city and source |
+| [test_quality.py](tests/test_quality.py) | Describe expected behaviour with synthetic inputs |
+| [collect.yml](.github/workflows/collect.yml) | Manual workflow with hourly trigger commented out |
+
+The first six cities are Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Faridabad. Each gets one approximate weather reference point. This does not cover all of NCR or capture street-level weather.
+
+## Data and validation
+
+- [CPCB via data.gov.in](https://www.data.gov.in/resource/real-time-air-quality-index-various-locations) supplies the proposed snapshot feed. Check a real response for city filters, timestamp format, station coordinates, pollutant units and averaging window before modelling. An hourly refresh alone cannot establish an hourly concentration.
+- [Open-Meteo](https://open-meteo.com/en/docs) supplies weather forecasts. Store the next 24 whole UTC hours separately for each retrieval.
+- [OpenAQ](https://docs.openaq.org/) is planned for historical measurements. Verify comparability and station identities before combining sources.
+- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) are the planned source for roads and land use.
+
+## Later verification
+
+Once ready to run, use Python 3.12 and install requirements.txt in an isolated environment. Run `python -m unittest discover -s tests` first. Review the source fields with a sample before connecting storage. Apply sql/schema.sql to a dedicated PostgreSQL database. Supply DATA_GOV_IN_API_KEY and DATABASE_URL through environment variables or GitHub Actions secrets. The example file only lists names. No .env loader is included.
+
+One invocation of `python -m vayupath.collect` attempts one batch. Before scheduling, inspect two consecutive hourly batches, retry one within its hour, check freshness and missing fields, and estimate monthly database growth. Decide on retention and archival before enabling automation. No paid services are required to study the code.
+
+## Build order
+
+1. Verify collection, map station identities, load history and study gaps and sensor anomalies.
+2. Compare persistence, seasonal naive, ridge and LightGBM at 1, 3, 6 and 24 hours using rolling time splits. Report MAE by horizon and during severe episodes.
+3. Hold out entire stations, evaluate spatial interpolation and calibrate uncertainty intervals. Measure coverage and width.
+4. Publish static forecast grids. Compare fastest and lower-exposure routes in the browser and evaluate departure times over 12 hours. Intermediate departure hours will require additional forecasts or validated interpolation.
+5. Build the Next.js and MapLibre interface, monitor live errors and publish a model card and user testing results.
+
+After the MVP, explore saved-route alerts, explanations grounded in model inputs and a contextual bandit for route preferences.
