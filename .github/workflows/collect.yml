@@ -1,9 +1,8 @@
 name: Collect VayuPath snapshots
 on:
   workflow_dispatch:
-  # Enable only after reviewing two manual batches and checking storage usage.
-  # schedule:
-  #   - cron: '17 * * * *'
+  schedule:
+    - cron: '17 * * * *'  # Every hour at :17 UTC (:47 IST)
 permissions:
   contents: read
 concurrency:

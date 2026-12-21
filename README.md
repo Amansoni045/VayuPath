@@ -2,7 +2,7 @@
 
 Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2.5? Would leaving later help more? VayuPath aims to compare those choices using air-quality forecasts, travel time and uncertainty. The planned exposure index is an estimate, not a medical dose.
 
-**Week 0 · Manual collector.** Live OpenAQ discovery and transactional writes tested. Scheduling is disabled. Forecasting and routing are planned.
+**Week 0 · Hourly collector.** Live OpenAQ discovery and transactional writes tested. GitHub Actions runs the collector hourly at :17 UTC (:47 IST). Forecasting and routing are planned.
 
 ## Start here
 
@@ -15,7 +15,7 @@ Read [the first lesson](docs/01-snapshots.md) alongside the code. Nothing needs 
 | [schema.sql](sql/schema.sql) | Keep raw snapshots and typed records in PostgreSQL |
 | [collect.py](vayupath/collect.py) | Coordinate one collection batch and isolate failures by city and source |
 | [test_quality.py](tests/test_quality.py) | Describe expected behaviour with synthetic inputs |
-| [collect.yml](.github/workflows/collect.yml) | Manual workflow with hourly trigger commented out |
+| [collect.yml](.github/workflows/collect.yml) | Hourly collection with a manual run option |
 
 The first six cities are Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Faridabad. Each gets one approximate weather reference point. This does not cover all of NCR or capture street-level weather.
 
@@ -32,11 +32,11 @@ Keep the newest valid OpenAQ reading per location, in µg/m³, at most three hou
 
 The station registry holds metadata for accepted locations. The snapshot stores the selected PM2.5 payloads and discovery metadata, including stale stations. Query `first_seen_pm25` for OpenAQ and `first_seen_air` for CPCB only. Filter by `available_at` when rebuilding features. A latest reading is not necessarily a one-hour mean.
 
-## Running manually
+## Running locally
 
 Once ready to run, use Python 3.12 and install requirements.txt in an isolated environment. Run `python -m unittest discover -s tests` first. Review the source fields with a sample before connecting storage. Apply sql/schema.sql to a dedicated PostgreSQL database. Supply OPENAQ_API_KEY, DATA_GOV_IN_API_KEY and DATABASE_URL through environment variables or GitHub Actions secrets. The example file only lists names. No .env loader is included.
 
-One invocation of `python -m vayupath.collect` attempts one batch. Before scheduling, inspect two consecutive hourly batches, retry one within its hour, check freshness and missing fields, and estimate monthly database growth. Decide on retention and archival before enabling automation. No paid services are required to study the code.
+One invocation of `python -m vayupath.collect` attempts one batch. Use [verify_batch.sql](sql/verify_batch.sql) to check the newest slot. Same-hour retries skip existing snapshots. Monitor storage growth and plan retention and archival. No paid services are required to study the code.
 
 ## Build order
 
