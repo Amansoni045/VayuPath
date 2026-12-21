@@ -38,6 +38,30 @@ Once ready to run, use Python 3.12 and install requirements.txt in an isolated e
 
 One invocation of `python -m vayupath.collect` attempts one batch. Use [verify_batch.sql](sql/verify_batch.sql) to check the newest slot. Same-hour retries skip existing snapshots. Monitor storage growth and plan retention and archival. No paid services are required to study the code.
 
+## Week 1 · Historical PM2.5 and exploratory analysis
+
+**Draft, unexecuted.** No historical readings, charts or accuracy claims yet. The hourly workflow stays separate. Read these files in order.
+
+1. [history.py](vayupath/history.py) freezes the six-city sensor registry and downloads [OpenAQ hourly measurements](https://docs.openaq.org/api/operations/sensor_hourly_measurements_get_v3_sensors__sensors_id__hours_get) in 28-day chunks. Every completed sensor chunk is cached as compressed JSON. Retries reuse completed files, including empty responses. For refreshed upstream data, use a new output folder.
+2. [clean_history.py](vayupath/clean_history.py) rebuilds hourly.csv and quality.json from those local files. An hour belongs to the interval containing its UTC start. The right boundary is exclusive. Gaps stay missing. A conflicting duplicate keeps the first valid value and gets a flag. Six equal readings in a row trigger review. A missing chunk stops the build.
+3. [test_history.py](tests/test_history.py) describes five offline checks using synthetic readings.
+4. [requirements-eda.txt](requirements-eda.txt) keeps notebook dependencies out of the hourly job.
+5. [The EDA notebook](notebooks/01_air_quality_eda.ipynb) reads local files, displays IST patterns and compares station pairs using overlapping hours.
+
+**For later execution only.** Start with a short pilot to inspect real hourly boundaries, units, coverage and API usage. Use a fresh dataset folder for a longer seasonal study. These example dates cover 14 complete UTC days. Set OPENAQ_API_KEY in the environment first. The notebook defaults to data/history.
+
+```sh
+python -m pip install -r requirements-eda.txt
+python -m unittest discover -s tests
+python -m vayupath.history --start 2026-11-01 --end 2026-11-15 --output data/history
+python -m vayupath.clean_history data/history
+python -m jupyter lab notebooks/01_air_quality_eda.ipynb
+```
+
+**Interpretation.** Today's registry may miss retired stations. Full-window missingness includes inactive periods. Check interior gaps separately. Archived values may have been revised and their original availability times are unknown. Keep these separate from live snapshots when evaluating leakage. The notebook's exploratory 250 µg/m³ cutoff is adjustable and has no official AQI interpretation.
+
+**Findings pending.** After execution, record the date range, station counts, missingness, daily and seasonal patterns, episode frequency and correlation by distance. A two-week pilot cannot establish seasonal effects.
+
 ## Build order
 
 1. Verify collection, map station identities, load history and study gaps and sensor anomalies.
