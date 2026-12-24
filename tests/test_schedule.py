@@ -7,23 +7,23 @@ from vayupath.sources import CITIES
 
 
 class ScheduleTests(unittest.TestCase):
-    def pending(self, rows):
+    def pending(self, saved_batches):
         db = Mock()
-        db.execute.return_value = rows
+        db.execute.return_value = saved_batches
         slot = datetime(2026, 1, 1, 11, tzinfo=UTC)
-        result = pending_batches(db, slot)
+        pending = pending_batches(db, slot)
         self.assertEqual(db.execute.call_args.args[1], (slot,))
-        return result
+        return pending
 
     def test_new_hour(self):
         self.assertEqual(len(self.pending([])), 2 * len(CITIES))
 
     def test_full_hour(self):
-        rows = [(city, src) for city in CITIES for src in ("openaq", "open_meteo")]
-        self.assertEqual(self.pending(rows), [])
+        saved_batches = [(city, source) for city in CITIES for source in ("openaq", "open_meteo")]
+        self.assertEqual(self.pending(saved_batches), [])
 
     def test_partial_hour_with_fallback(self):
-        rows = [(city, src) for city in CITIES for src in ("cpcb", "open_meteo")]
-        rows.remove(("Delhi", "open_meteo"))
-        rows.remove(("Noida", "cpcb"))
-        self.assertCountEqual(self.pending(rows), [("Delhi", "open_meteo"), ("Noida", "air")])
+        saved_batches = [(city, source) for city in CITIES for source in ("cpcb", "open_meteo")]
+        saved_batches.remove(("Delhi", "open_meteo"))
+        saved_batches.remove(("Noida", "cpcb"))
+        self.assertCountEqual(self.pending(saved_batches), [("Delhi", "open_meteo"), ("Noida", "air")])

@@ -1,5 +1,3 @@
-"""Collect one batch on explicit invocation. Importing this module does no I/O."""
-
 import os
 from datetime import UTC, datetime
 
@@ -10,8 +8,29 @@ from .quality import MAX_AGE, clean_air, clean_openaq, clean_weather
 from .sources import CITIES, air_snapshot, client, discover_stations, openaq_snapshot, weather_snapshot
 
 
+def _save_openaq(cursor, snapshot_id, city, rows):
+    stations = []
+    measurements = []
+    for location_id, name, latitude, longitude, sensor_id, measured_at, pm25 in rows:
+        stations.append((location_id, name, city, latitude, longitude))
+        measurements.append((snapshot_id, location_id, sensor_id, measured_at, pm25))
+
+    cursor.executemany("""
+        INSERT INTO openaq_stations (location_id, station, city, latitude, longitude)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (location_id) DO UPDATE SET
+            station = excluded.station,
+            city = excluded.city,
+            latitude = excluded.latitude,
+            longitude = excluded.longitude
+    """, stations)
+    cursor.executemany("""
+        INSERT INTO openaq_pm25 (snapshot_id, location_id, sensor_id, measured_at, pm25_ug_m3)
+        VALUES (%s, %s, %s, %s, %s)
+    """, measurements)
+
+
 def save(db, source, city, slot, fetched_at, raw, report, rows):
-    # A retry cannot replace an earlier forecast with information learned later.
     with db.transaction(), db.cursor() as cursor:
         cursor.execute("""
             INSERT INTO snapshots (source, city, slot, fetched_at, raw, quality)
@@ -23,18 +42,7 @@ def save(db, source, city, slot, fetched_at, raw, report, rows):
             return "already stored"
         snapshot_id = result[0]
         if source == "openaq":
-            cursor.executemany("""
-                INSERT INTO openaq_stations (location_id, station, city, latitude, longitude)
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (location_id) DO UPDATE SET station = excluded.station,
-                    city = excluded.city, latitude = excluded.latitude, longitude = excluded.longitude
-            """, [(loc, name, city, lat, lon) for loc, name, lat, lon, *_ in rows])
-            cursor.executemany("""
-                INSERT INTO openaq_pm25
-                    (snapshot_id, location_id, sensor_id, measured_at, pm25_ug_m3)
-                VALUES (%s, %s, %s, %s, %s)
-            """, [(snapshot_id, loc, sensor, ts, value)
-                  for loc, _, _, _, sensor, ts, value in rows])
+            _save_openaq(cursor, snapshot_id, city, rows)
         elif source == "cpcb":
             cursor.executemany(
                 "INSERT INTO cpcb_averages (snapshot_id, station, updated_at, reported_avg) "
@@ -45,44 +53,66 @@ def save(db, source, city, slot, fetched_at, raw, report, rows):
             cursor.executemany(
                 "INSERT INTO weather_forecasts (snapshot_id, valid_at, variables) "
                 "VALUES (%s, %s, %s)",
-                [(snapshot_id, time, Jsonb(values)) for time, values in rows],
+                [(snapshot_id, valid_at, Jsonb(values)) for valid_at, values in rows],
             )
     return "stored"
 
 
 def collect_air(session, city, stations, openaq_key, cpcb_key):
-    """Fallback per city only when no eligible primary reading remains."""
-    primary = {"discovery_failed": True}
-    if stations is not None:
+    if stations is None:
+        openaq_report = {"discovery_failed": True}
+    else:
         raw = openaq_snapshot(session, openaq_key, stations)
-        fetched = datetime.now(UTC)
-        rows, primary = clean_openaq(raw, city, fetched)
+        fetched_at = datetime.now(UTC)
+        rows, openaq_report = clean_openaq(raw, city, fetched_at)
         if rows:
-            return "openaq", fetched, raw, primary, rows
+            return "openaq", fetched_at, raw, openaq_report, rows
 
-    print(city, "switching to CPCB", primary)
+    print(city, "switching to CPCB", openaq_report)
     raw = air_snapshot(session, cpcb_key, city)
-    fetched = datetime.now(UTC)
-    rows, report = clean_air(raw, city, fetched)
-    fresh = [row for row in rows if fetched - row[1] <= MAX_AGE]
-    if len(fresh) < len(rows):
-        report["rejected"]["stale"] = len(rows) - len(fresh)
-    report.update(openaq=primary, accepted=len(fresh), stations=len({r[0] for r in fresh}))
-    return "cpcb", fetched, raw, report, fresh
+    fetched_at = datetime.now(UTC)
+    rows, report = clean_air(raw, city, fetched_at)
+    cutoff = fetched_at - MAX_AGE
+    fresh_rows = []
+    for row in rows:
+        _, updated_at, _ = row
+        if updated_at >= cutoff:
+            fresh_rows.append(row)
+    stale_count = len(rows) - len(fresh_rows)
+    if stale_count:
+        report["rejected"]["stale"] = stale_count
+        report["accepted"] = len(fresh_rows)
+        report["stations"] = len({station for station, _, _ in fresh_rows})
+    report["openaq"] = openaq_report
+    return "cpcb", fetched_at, raw, report, fresh_rows
+
+
+def _collect_weather(session, city):
+    raw = weather_snapshot(session, city)
+    fetched_at = datetime.now(UTC)
+    rows = clean_weather(raw, fetched_at)
+    report = {"hours": len(rows), "requested_lat_lon": CITIES[city]}
+    return fetched_at, raw, report, rows
 
 
 def pending_batches(db, slot):
-    """A committed air snapshot from either provider covers that city for the hour."""
     saved = db.execute("SELECT city, source FROM snapshots WHERE slot = %s", (slot,))
-    done = {(city, "air" if source in ("openaq", "cpcb") else source)
-            for city, source in saved}
-    return [(city, kind) for city in CITIES for kind in ("air", "open_meteo")
-            if (city, kind) not in done]
+    completed = set()
+    for city, source in saved:
+        kind = "air" if source in ("openaq", "cpcb") else source
+        completed.add((city, kind))
+
+    pending = []
+    for city in CITIES:
+        for kind in ("air", "open_meteo"):
+            if (city, kind) not in completed:
+                pending.append((city, kind))
+    return pending
 
 
 def main():
     openaq_key = os.environ.get("OPENAQ_API_KEY")
-    key = os.environ["DATA_GOV_IN_API_KEY"]
+    cpcb_key = os.environ["DATA_GOV_IN_API_KEY"]
     slot = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     failures = 0
     with client() as session, psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
@@ -90,31 +120,30 @@ def main():
         print(slot.isoformat(), len(pending), "pending batches")
         if not pending:
             return
-        stations = {}
+
+        stations_by_city = {}
         if any(kind == "air" for _, kind in pending):
             try:
-                stations = discover_stations(session, openaq_key)
+                stations_by_city = discover_stations(session, openaq_key)
             except Exception as exc:
                 print("OpenAQ discovery failed", type(exc).__name__)
+
         for city, source in pending:
             try:
                 if source == "air":
-                    source, fetched, raw, report, rows = collect_air(
-                        session, city, stations.get(city), openaq_key, key
+                    source, fetched_at, raw, report, rows = collect_air(
+                        session, city, stations_by_city.get(city), openaq_key, cpcb_key
                     )
                 else:
-                    raw = weather_snapshot(session, city)
-                    fetched = datetime.now(UTC)
-                    rows = clean_weather(raw, fetched)
-                    report = {"hours": len(rows), "requested_lat_lon": CITIES[city]}
+                    fetched_at, raw, report, rows = _collect_weather(session, city)
+
                 if not rows:
                     print(city, source, "no usable rows", report)
                     failures += 1
                     continue
-                status = save(db, source, city, slot, fetched, raw, report, rows)
+                status = save(db, source, city, slot, fetched_at, raw, report, rows)
                 print(city, source, status, report)
             except Exception as exc:
-                # Isolate failures without sending request URLs or database details to CI.
                 print(city, source, "failed", type(exc).__name__)
                 failures += 1
     if failures:

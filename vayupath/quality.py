@@ -1,13 +1,13 @@
-"""Pure transformations. No network, database or wall clock required."""
-
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from math import isfinite
 from zoneinfo import ZoneInfo
 
-from .sources import VARIABLES, station_city
+from .sources import NCR_BBOX, VARIABLES, station_city
 
 IST = ZoneInfo("Asia/Kolkata")
+MAX_AGE = timedelta(hours=3)
+WEST, SOUTH, EAST, NORTH = map(float, NCR_BBOX.split(","))
 
 
 def number(value):
@@ -20,7 +20,9 @@ def number(value):
 
 
 def clean_air(rows, city, fetched_at):
-    accepted = {}
+    seen = set()
+    accepted = []
+    ages = []
     rejected = Counter()
     for row in rows:
         if not isinstance(row, dict):
@@ -34,53 +36,58 @@ def clean_air(rows, city, fetched_at):
             rejected["missing_station"] += 1
             continue
         try:
-            local = datetime.strptime(row["last_update"], "%d-%m-%Y %H:%M:%S")
-            updated = local.replace(tzinfo=IST).astimezone(UTC)
+            local_time = datetime.strptime(row["last_update"], "%d-%m-%Y %H:%M:%S")
+            updated_at = local_time.replace(tzinfo=IST).astimezone(UTC)
         except (KeyError, ValueError, TypeError):
             rejected["invalid_time"] += 1
             continue
-        if updated > fetched_at:
+        if updated_at > fetched_at:
             rejected["future_update"] += 1
             continue
         try:
-            value = number(row.get("pollutant_avg", row.get("avg_value")))
+            reported_average = row.get("pollutant_avg", row.get("avg_value"))
+            value = number(reported_average)
             if value < 0:
                 raise ValueError
         except (TypeError, ValueError, OverflowError):
             rejected["invalid_average"] += 1
             continue
-        identity = (station.strip(), updated)
-        if identity in accepted:
+        station = station.strip()
+        if (station, updated_at) in seen:
             rejected["duplicate"] += 1
             continue
-        accepted[identity] = value
-    ages = [int((fetched_at - ts).total_seconds() / 60) for _, ts in accepted]
+        seen.add((station, updated_at))
+        accepted.append((station, updated_at, value))
+        ages.append(int((fetched_at - updated_at).total_seconds() / 60))
+
     report = {
-        "received": len(rows), "accepted": len(accepted), "rejected": dict(rejected),
-        "stations": len({name for name, _ in accepted}),
+        "received": len(rows),
+        "accepted": len(accepted),
+        "rejected": dict(rejected),
+        "stations": len({name for name, _ in seen}),
         "oldest_update_minutes": max(ages, default=None),
         "stale_over_3h": sum(age > 180 for age in ages),
     }
-    return [(name, ts, value) for (name, ts), value in accepted.items()], report
+    return accepted, report
 
 
 def clean_weather(payload, fetched_at):
     if payload["utc_offset_seconds"] != 0:
         raise ValueError("Expected UTC weather")
     hourly = payload["hourly"]
-    times = hourly["time"]
+    forecast_times = hourly["time"]
     for field, unit in VARIABLES.items():
-        if payload["hourly_units"][field] != unit or len(hourly[field]) != len(times):
+        if payload["hourly_units"][field] != unit or len(hourly[field]) != len(forecast_times):
             raise ValueError(f"Check unit or length for {field}")
 
     forecasts = []
-    for i, time in enumerate(times):
+    for hour_index, time in enumerate(forecast_times):
         valid_at = datetime.strptime(time, "%Y-%m-%dT%H:%M").replace(tzinfo=UTC)
         if valid_at <= fetched_at:
             continue
         if forecasts and valid_at != forecasts[-1][0] + timedelta(hours=1):
             raise ValueError("Gap or duplicate in weather forecast")
-        values = {field: number(hourly[field][i]) for field in VARIABLES}
+        values = {field: number(hourly[field][hour_index]) for field in VARIABLES}
         forecasts.append((valid_at, values))
     next_hour = fetched_at.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     if len(forecasts) < 24 or forecasts[0][0] != next_hour:
@@ -88,52 +95,80 @@ def clean_weather(payload, fetched_at):
     return forecasts[:24]
 
 
-MAX_AGE = timedelta(hours=3)
+def _matches_station(station, reading, city):
+    if reading["locationsId"] != station["id"]:
+        return False
+    if station_city(station["name"]) != city:
+        return False
+    return type(station["id"]) is int and type(reading["sensorsId"]) is int
+
+
+def _read_pm25(station, reading):
+    latitude = number(station["coordinates"]["latitude"])
+    longitude = number(station["coordinates"]["longitude"])
+    pm25 = number(reading["value"])
+    measured_at = datetime.fromisoformat(reading["datetime"]["utc"])
+
+    if not (SOUTH <= latitude <= NORTH and WEST <= longitude <= EAST):
+        raise ValueError
+    if pm25 < 0 or not measured_at.tzinfo:
+        raise ValueError
+    return latitude, longitude, measured_at.astimezone(UTC), pm25
 
 
 def clean_openaq(snapshot, city, fetched_at):
-    """Return one newest valid concentration per location, with its sensor ID."""
-    accepted = {}
+    latest_by_location = {}
     rejected = Counter()
+
     for item in snapshot:
         if not item.get("readings"):
-            rejected["request_failed" if "error" in item else "no_pm25"] += 1
+            reason = "request_failed" if "error" in item else "no_pm25"
+            rejected[reason] += 1
             continue
+
         for reading in item["readings"]:
             try:
                 station = item["station"]
-                location = station["id"]
-                sensor = reading["sensorsId"]
-                if (reading["locationsId"] != location or station_city(station["name"]) != city
-                        or type(location) is not int or type(sensor) is not int):
+                location_id = station["id"]
+                sensor_id = reading["sensorsId"]
+                if not _matches_station(station, reading, city):
                     rejected["wrong_station"] += 1
                     continue
-                params = {s["id"]: s["parameter"] for s in station["sensors"]}
-                if params[sensor]["name"] != "pm25" or params[sensor]["units"] != "µg/m³":
+
+                parameters = {sensor["id"]: sensor["parameter"] for sensor in station["sensors"]}
+                parameter = parameters[sensor_id]
+                if parameter["name"] != "pm25" or parameter["units"] != "µg/m³":
                     rejected["wrong_parameter_or_unit"] += 1
                     continue
-                lat = number(station["coordinates"]["latitude"])
-                lon = number(station["coordinates"]["longitude"])
-                value = number(reading["value"])
-                ts = datetime.fromisoformat(reading["datetime"]["utc"])
-                if not (28.2 <= lat <= 28.95 and 76.8 <= lon <= 77.7) or value < 0 or not ts.tzinfo:
-                    raise ValueError
-                ts = ts.astimezone(UTC)
+
+                latitude, longitude, measured_at, pm25 = _read_pm25(station, reading)
             except (ValueError, TypeError, KeyError, OverflowError):
                 rejected["invalid_record"] += 1
                 continue
-            if ts > fetched_at or fetched_at - ts > MAX_AGE:
-                rejected["future" if ts > fetched_at else "stale"] += 1
+
+            if measured_at > fetched_at:
+                rejected["future"] += 1
                 continue
-            if location in accepted:
+            if fetched_at - measured_at > MAX_AGE:
+                rejected["stale"] += 1
+                continue
+
+            if location_id in latest_by_location:
                 rejected["duplicate_location"] += 1
-                if accepted[location][-2] >= ts:
+                *_, previous_time, _ = latest_by_location[location_id]
+                if previous_time >= measured_at:
                     continue
-            accepted[location] = (location, station["name"], lat, lon, sensor, ts, value)
-    return list(accepted.values()), {
-        "discovered": len(snapshot), "accepted": len(accepted), "rejected": dict(rejected),
-        "oldest_update_minutes": max(
-            (int((fetched_at - row[-2]).total_seconds() / 60) for row in accepted.values()),
-            default=None,
-        ),
+
+            latest_by_location[location_id] = (
+                location_id, station["name"], latitude, longitude, sensor_id, measured_at, pm25
+            )
+
+    rows = list(latest_by_location.values())
+    ages = [int((fetched_at - timestamp).total_seconds() / 60) for *_, timestamp, _ in rows]
+    report = {
+        "discovered": len(snapshot),
+        "accepted": len(rows),
+        "rejected": dict(rejected),
+        "oldest_update_minutes": max(ages, default=None),
     }
+    return rows, report

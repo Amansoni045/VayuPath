@@ -2,7 +2,6 @@ name: Collect VayuPath snapshots
 on:
   workflow_dispatch:
   schedule:
-    # A second chance in the same UTC hour if the first trigger is late or missed.
     - cron: '17,41 * * * *'
 permissions:
   contents: read
@@ -20,9 +19,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt
-      - run: python -m unittest discover -s tests
-      - run: python -m vayupath.collect
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests
+      - name: Collect air quality and weather
+        run: python -m vayupath.collect
         env:
           OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
           DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
