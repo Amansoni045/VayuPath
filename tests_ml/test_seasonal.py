@@ -41,6 +41,8 @@ class SeasonalTests(unittest.TestCase):
             "q90": 20,
         })
         scores = score_seasons(rows, 6)
+        in_memory = rows.assign(target_end=pd.to_datetime(rows.target_end, utc=True))
+        pd.testing.assert_frame_equal(scores, score_seasons(in_memory, 6))
         lightgbm_scores = scores.loc[scores.model == "lightgbm"]
         mae = lightgbm_scores.set_index("season").mae
         self.assertEqual(mae.to_dict(), {"winter": 3, "summer": 2, "monsoon": 1})

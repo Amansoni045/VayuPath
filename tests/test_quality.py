@@ -33,6 +33,19 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(rows[0][-1], 0)
         self.assertEqual(report["rejected"]["invalid_average"], 5)
 
+    def test_cpcb_fallback_filters_stale_rows_after_deduplication(self):
+        cutoff = dict(CPCB_ROW, last_update="01-01-2026 06:10:00")
+        stale = dict(CPCB_ROW, station="Old", last_update="01-01-2026 06:09:00")
+        raw = [cutoff, stale, stale]
+        all_rows, _ = clean_air(raw, "Delhi", FETCHED_AT)
+        fresh, report = clean_air(raw, "Delhi", FETCHED_AT, fresh_only=True)
+
+        self.assertEqual(len(all_rows), 2)
+        self.assertEqual(fresh, [all_rows[0]])
+        self.assertEqual(report["stations"], 1)
+        self.assertEqual(report["oldest_update_minutes"], 181)
+        self.assertEqual(report["rejected"], {"stale": 1, "duplicate": 1})
+
     def test_future_and_wrong_pollutant(self):
         future_row = dict(CPCB_ROW, last_update="01-01-2026 10:00:00")
         pm10_row = dict(CPCB_ROW, pollutant_id="PM10")

@@ -14,8 +14,10 @@ from .quality import number
 
 HOUR = timedelta(hours=1)
 FLAT_RUN_HOURS = 6
-FIELDS = ["sensor_id", "location_id", "city", "station", "latitude", "longitude",
-          "start_utc", "end_utc", "pm25_ug_m3", "coverage_pct", "flags"]
+FIELDS = [
+    "sensor_id", "location_id", "city", "station", "latitude", "longitude",
+    "start_utc", "end_utc", "pm25_ug_m3", "coverage_pct", "flags",
+]
 
 
 def timestamp(value):
@@ -23,6 +25,20 @@ def timestamp(value):
     if parsed_time.tzinfo is None:
         raise ValueError("Missing timezone")
     return parsed_time.astimezone(UTC)
+
+
+def _coverage_and_flags(raw):
+    coverage = (raw.get("coverage") or {}).get("percentComplete")
+    flags = []
+    if coverage is not None:
+        coverage = number(coverage)
+        if not 0 <= coverage <= 100:
+            raise ValueError
+        if coverage < 100:
+            flags.append("partial")
+    if (raw.get("flagInfo") or {}).get("hasFlags"):
+        flags.append("provider")
+    return coverage, flags
 
 
 def clean_chunk(rows, left, right, counts):
@@ -47,23 +63,15 @@ def clean_chunk(rows, left, right, counts):
             if value < 0:
                 counts["negative"] += 1
                 continue
-            coverage = (raw.get("coverage") or {}).get("percentComplete")
-            flags = []
-            if coverage is not None:
-                coverage = number(coverage)
-                if not 0 <= coverage <= 100:
-                    raise ValueError
-                if coverage < 100:
-                    flags.append("partial")
-            if (raw.get("flagInfo") or {}).get("hasFlags"):
-                flags.append("provider")
+            coverage, flags = _coverage_and_flags(raw)
         except (KeyError, TypeError, ValueError, OverflowError, AttributeError):
             counts["invalid_record"] += 1
             continue
-        if start in readings_by_hour:
+        previous = readings_by_hour.get(start)
+        if previous is not None:
             counts["duplicate"] += 1
-            if readings_by_hour[start]["pm25_ug_m3"] != value:
-                readings_by_hour[start]["flags"].append("conflict")
+            if previous["pm25_ug_m3"] != value:
+                previous["flags"].append("conflict")
             continue
         readings_by_hour[start] = {
             "start_utc": start,

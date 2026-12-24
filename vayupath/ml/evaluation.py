@@ -48,13 +48,12 @@ def _interval_metrics(sample):
 def metrics(predictions):
     results = []
     for model in POINT_MODELS:
-        available = predictions[model].notna()
-        if model != "seasonal_naive" and not available.all():
+        sample = predictions
+        if model == "seasonal_naive":
+            sample = predictions.dropna(subset=[model])
+        elif sample[model].isna().any():
             raise ValueError(f"Missing {model} predictions")
-
-        sample = predictions.loc[available]
-        values = sample[["actual", model, "persistence"]]
-        if not np.isfinite(values.to_numpy()).all():
+        if not np.isfinite(sample[["actual", model, "persistence"]].to_numpy()).all():
             raise ValueError("Non-finite forecasts or targets")
 
         error = sample[model] - sample.actual

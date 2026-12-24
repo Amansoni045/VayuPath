@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .quality import MAX_AGE, clean_air, clean_openaq, clean_weather
+from .quality import clean_air, clean_openaq, clean_weather
 from .sources import CITIES, air_snapshot, client, discover_stations, openaq_snapshot, weather_snapshot
 
 
@@ -71,20 +71,9 @@ def collect_air(session, city, stations, openaq_key, cpcb_key):
     print(city, "switching to CPCB", openaq_report)
     raw = air_snapshot(session, cpcb_key, city)
     fetched_at = datetime.now(UTC)
-    rows, report = clean_air(raw, city, fetched_at)
-    cutoff = fetched_at - MAX_AGE
-    fresh_rows = []
-    for row in rows:
-        _, updated_at, _ = row
-        if updated_at >= cutoff:
-            fresh_rows.append(row)
-    stale_count = len(rows) - len(fresh_rows)
-    if stale_count:
-        report["rejected"]["stale"] = stale_count
-        report["accepted"] = len(fresh_rows)
-        report["stations"] = len({station for station, _, _ in fresh_rows})
+    rows, report = clean_air(raw, city, fetched_at, fresh_only=True)
     report["openaq"] = openaq_report
-    return "cpcb", fetched_at, raw, report, fresh_rows
+    return "cpcb", fetched_at, raw, report, rows
 
 
 def _collect_weather(session, city):

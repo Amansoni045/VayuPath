@@ -59,6 +59,22 @@ class ForecastTests(unittest.TestCase):
         self.assertTrue(labels.iloc[:7].isna().all().all())
         self.assertEqual(labels.iloc[7, 0], 100)
 
+    def test_history_and_labels_keep_the_same_station_order(self):
+        raw = pd.DataFrame({
+            "end": [self.hours[0], self.hours[2], self.hours[0]],
+            "location_id": [20, 10, 10],
+            "flags": ["flat_run", "provider", ""],
+            "pm25_ug_m3": [80.0, 90.0, 30.0],
+        })
+        history, labels = hourly_panels(raw)
+        for panel in (history, labels):
+            self.assertEqual(list(panel.columns), [10, 20])
+            self.assertEqual(panel.loc[self.hours[0], 10], 30)
+            self.assertTrue(panel.loc[self.hours[1]].isna().all())
+            self.assertTrue(pd.isna(panel.loc[self.hours[2], 10]))
+        self.assertEqual(history.loc[self.hours[0], 20], 80)
+        self.assertTrue(pd.isna(labels.loc[self.hours[0], 20]))
+
     def test_neighbour_mean_excludes_self_and_missing_values(self):
         meta = pd.concat([self.meta, self.meta.rename(index={10: 20})])
         air = pd.DataFrame({10: [5, 10], 20: [15, np.nan]})

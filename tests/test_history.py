@@ -5,9 +5,10 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from vayupath.clean_history import HOUR, build, clean_chunk, flag_runs
-from vayupath.history import raw_path, windows, write_json
+from vayupath.history import download, raw_path, windows, write_json
 
 START = datetime(2024, 1, 1, tzinfo=UTC)
 
@@ -29,6 +30,25 @@ class HistoryTests(unittest.TestCase):
         middle = START + timedelta(days=28)
         end = middle + HOUR
         self.assertEqual(list(windows(START, end)), [(START, middle), (middle, end)])
+
+    @patch("vayupath.history.sleep")
+    @patch("vayupath.history.openaq_pages", return_value=[])
+    def test_resume_skips_cached_empty_chunks(self, pages, sleep):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            end = START + timedelta(days=29)
+            write_json(root / "registry.json", {
+                "start": START.isoformat(),
+                "end": end.isoformat(),
+                "sensors": [{"sensor_id": 1, "city": "Delhi"}],
+            })
+            write_json(raw_path(root, 1, START), {"sensor_id": 1, "results": []})
+            download(root, START, end, "test")
+            download(root, START, end, "test")
+
+            pages.assert_called_once()
+            sleep.assert_called_once()
+            self.assertTrue(raw_path(root, 1, START + timedelta(days=28)).exists())
 
     def test_zero_peak_padding_and_duplicate(self):
         counts = Counter()

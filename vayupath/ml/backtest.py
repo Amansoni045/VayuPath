@@ -48,25 +48,24 @@ def save_run_config(output, config):
     (output / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
 
 
-def _log_summary(summary, horizon):
-    for row in summary.to_dict("records"):
-        model = row.pop("model")
-        scores = {}
-        for metric, value in row.items():
-            if pd.notna(value):
-                scores[f"h{horizon}_{model}_{metric}"] = float(value)
-        mlflow.log_metrics(scores)
+def log_metrics(prefix, scores):
+    metrics_to_log = {
+        f"{prefix}_{name}": float(value)
+        for name, value in scores.items()
+        if pd.notna(value)
+    }
+    mlflow.log_metrics(metrics_to_log)
 
 
-def evaluate(info, x, windows, horizon, output):
+def evaluate_with_predictions(info, features, windows, horizon, output):
     fold_predictions = []
     fold_scores = []
     for fold, (start, stop) in enumerate(windows, start=1):
         train, test, counts = split(info, start, stop)
         predictions = predict_fold(
-            x_train=x.loc[train],
+            x_train=features.loc[train],
             y_train=info.loc[train, "actual"],
-            x_test=x.loc[test],
+            x_test=features.loc[test],
             info_test=info.loc[test],
         )
         details = info.loc[test, FORECAST_COLUMNS].copy()
@@ -86,8 +85,15 @@ def evaluate(info, x, windows, horizon, output):
         raise ValueError("A forecast was evaluated twice")
     pooled.to_csv(output / f"predictions_{horizon}h.csv.gz", index=False)
     summary = metrics(pooled).assign(horizon=horizon)
-    _log_summary(summary, horizon)
-    return pd.concat(fold_scores, ignore_index=True), summary
+    for row in summary.to_dict("records"):
+        model = row.pop("model")
+        log_metrics(f"h{horizon}_{model}", row)
+    return pd.concat(fold_scores, ignore_index=True), summary, pooled
+
+
+def evaluate(info, x, windows, horizon, output):
+    scores, summary, _ = evaluate_with_predictions(info, x, windows, horizon, output)
+    return scores, summary
 
 
 def run(args):

@@ -33,15 +33,12 @@ def hourly_panels(frame):
     if not frame.end.isin(times).all():
         raise ValueError("Inconsistent hourly clock alignment")
 
-    def panel(allowed_rows):
-        readings = frame.pm25_ug_m3.where(allowed_rows)
-        stations = frame.assign(value=readings).pivot(
-            index="end", columns="location_id", values="value"
-        )
-        return stations.reindex(times).sort_index(axis=1)
-
-    labels = panel(frame["flags"].eq(""))
-    history = panel(frame["flags"].isin(["", "flat_run"]))
+    readings = frame[["end", "location_id"]].copy()
+    readings["labels"] = frame.pm25_ug_m3.where(frame["flags"].eq(""))
+    readings["history"] = frame.pm25_ug_m3.where(frame["flags"].isin(["", "flat_run"]))
+    panels = readings.pivot(index="end", columns="location_id").reindex(times)
+    labels = panels["labels"].sort_index(axis=1)
+    history = panels["history"].sort_index(axis=1)
     trailing = history.rolling(FLAT_RUN_HOURS, min_periods=FLAT_RUN_HOURS)
     flat_run_detected = trailing.min().eq(trailing.max())
     return history.mask(flat_run_detected), labels
@@ -106,11 +103,11 @@ def weather_features(examples, weather, horizon):
         raise ValueError("Weather forecast postdates issue time")
 
     keys = pd.MultiIndex.from_arrays([examples.city, valid_at], names=["city", "valid_at"])
-    selected = weather.reindex(keys)
-    result = pd.DataFrame(index=examples.index)
-    for field in UNITS:
-        result[field] = selected[f"{field}_previous_day{days_back}"].to_numpy()
-    if result.isna().all(axis=1).all():
+    fields = [f"{field}_previous_day{days_back}" for field in UNITS]
+    result = weather[fields].reindex(keys)
+    result.columns = list(UNITS)
+    result.index = examples.index
+    if result.isna().all().all():
         raise ValueError("No matching weather for this horizon")
 
     angle = np.radians(result.pop("wind_direction_10m"))

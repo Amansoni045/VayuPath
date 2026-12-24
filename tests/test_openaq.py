@@ -48,7 +48,7 @@ class OpenAQTests(unittest.TestCase):
         ]
         rows, report = clean_openaq(snapshot, "Delhi", datetime.now(UTC))
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0][-1], 0)
+        self.assertEqual(rows[0].pm25, 0)
         self.assertEqual(report["rejected"], {
             "duplicate_location": 1,
             "future": 1,
@@ -56,6 +56,19 @@ class OpenAQTests(unittest.TestCase):
             "invalid_record": 2,
             "wrong_parameter_or_unit": 1,
         })
+
+    def test_newest_valid_reading_wins_across_sensors(self):
+        fetched_at = datetime(2026, 1, 1, 12, tzinfo=UTC)
+        item = sample(age=1, value=40, fetched_at=fetched_at)
+        station = item["station"]
+        station["sensors"].append(dict(station["sensors"][0], id=4))
+        older = sample(age=2, value=70, fetched_at=fetched_at)["readings"][0]
+        item["readings"].append(dict(older, sensorsId=4))
+
+        rows, report = clean_openaq([item], "Delhi", fetched_at)
+        newest_time = fetched_at - timedelta(hours=1)
+        self.assertEqual(rows, [(2, station["name"], 28.6, 77.2, 3, newest_time, 40)])
+        self.assertEqual(report["rejected"], {"duplicate_location": 1})
 
     def test_three_hour_cutoff(self):
         fetched_at = datetime(2026, 1, 1, 12, tzinfo=UTC)

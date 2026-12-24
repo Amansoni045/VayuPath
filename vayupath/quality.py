@@ -1,6 +1,7 @@
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from math import isfinite
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from .sources import NCR_BBOX, VARIABLES, station_city
@@ -8,6 +9,16 @@ from .sources import NCR_BBOX, VARIABLES, station_city
 IST = ZoneInfo("Asia/Kolkata")
 MAX_AGE = timedelta(hours=3)
 WEST, SOUTH, EAST, NORTH = map(float, NCR_BBOX.split(","))
+
+
+class OpenAQReading(NamedTuple):
+    location_id: int
+    station: str
+    latitude: float
+    longitude: float
+    sensor_id: int
+    measured_at: datetime
+    pm25: float
 
 
 def number(value):
@@ -19,7 +30,7 @@ def number(value):
     return result
 
 
-def clean_air(rows, city, fetched_at):
+def clean_air(rows, city, fetched_at, *, fresh_only=False):
     seen = set()
     accepted = []
     ages = []
@@ -32,9 +43,11 @@ def clean_air(rows, city, fetched_at):
             rejected["wrong_city_or_pollutant"] += 1
             continue
         station = row.get("station")
-        if not isinstance(station, str) or not station.strip():
+        station = station.strip() if isinstance(station, str) else ""
+        if not station:
             rejected["missing_station"] += 1
             continue
+
         try:
             local_time = datetime.strptime(row["last_update"], "%d-%m-%Y %H:%M:%S")
             updated_at = local_time.replace(tzinfo=IST).astimezone(UTC)
@@ -52,19 +65,24 @@ def clean_air(rows, city, fetched_at):
         except (TypeError, ValueError, OverflowError):
             rejected["invalid_average"] += 1
             continue
-        station = station.strip()
-        if (station, updated_at) in seen:
+        reading_key = (station, updated_at)
+        if reading_key in seen:
             rejected["duplicate"] += 1
             continue
-        seen.add((station, updated_at))
+        seen.add(reading_key)
+
+        age = fetched_at - updated_at
+        ages.append(int(age.total_seconds() / 60))
+        if fresh_only and age > MAX_AGE:
+            rejected["stale"] += 1
+            continue
         accepted.append((station, updated_at, value))
-        ages.append(int((fetched_at - updated_at).total_seconds() / 60))
 
     report = {
         "received": len(rows),
         "accepted": len(accepted),
         "rejected": dict(rejected),
-        "stations": len({name for name, _ in seen}),
+        "stations": len({station for station, _, _ in accepted}),
         "oldest_update_minutes": max(ages, default=None),
         "stale_over_3h": sum(age > 180 for age in ages),
     }
@@ -95,14 +113,6 @@ def clean_weather(payload, fetched_at):
     return forecasts[:24]
 
 
-def _matches_station(station, reading, city):
-    if reading["locationsId"] != station["id"]:
-        return False
-    if station_city(station["name"]) != city:
-        return False
-    return type(station["id"]) is int and type(reading["sensorsId"]) is int
-
-
 def _read_pm25(station, reading):
     latitude = number(station["coordinates"]["latitude"])
     longitude = number(station["coordinates"]["longitude"])
@@ -113,58 +123,67 @@ def _read_pm25(station, reading):
         raise ValueError
     if pm25 < 0 or not measured_at.tzinfo:
         raise ValueError
-    return latitude, longitude, measured_at.astimezone(UTC), pm25
+    return OpenAQReading(
+        station["id"], station["name"], latitude, longitude,
+        reading["sensorsId"], measured_at.astimezone(UTC), pm25,
+    )
+
+
+def _station_readings(item, city, rejected):
+    if not item.get("readings"):
+        reason = "request_failed" if "error" in item else "no_pm25"
+        rejected[reason] += 1
+        return
+
+    parameters = None
+    for reading in item["readings"]:
+        try:
+            station = item["station"]
+            location_id = station["id"]
+            sensor_id = reading["sensorsId"]
+            if (
+                reading["locationsId"] != location_id
+                or station_city(station["name"]) != city
+                or type(location_id) is not int
+                or type(sensor_id) is not int
+            ):
+                rejected["wrong_station"] += 1
+                continue
+
+            if parameters is None:
+                parameters = {sensor["id"]: sensor["parameter"] for sensor in station["sensors"]}
+            parameter = parameters[sensor_id]
+            if parameter["name"] != "pm25" or parameter["units"] != "µg/m³":
+                rejected["wrong_parameter_or_unit"] += 1
+                continue
+
+            yield _read_pm25(station, reading)
+        except (ValueError, TypeError, KeyError, OverflowError):
+            rejected["invalid_record"] += 1
 
 
 def clean_openaq(snapshot, city, fetched_at):
     latest_by_location = {}
     rejected = Counter()
-
     for item in snapshot:
-        if not item.get("readings"):
-            reason = "request_failed" if "error" in item else "no_pm25"
-            rejected[reason] += 1
-            continue
-
-        for reading in item["readings"]:
-            try:
-                station = item["station"]
-                location_id = station["id"]
-                sensor_id = reading["sensorsId"]
-                if not _matches_station(station, reading, city):
-                    rejected["wrong_station"] += 1
-                    continue
-
-                parameters = {sensor["id"]: sensor["parameter"] for sensor in station["sensors"]}
-                parameter = parameters[sensor_id]
-                if parameter["name"] != "pm25" or parameter["units"] != "µg/m³":
-                    rejected["wrong_parameter_or_unit"] += 1
-                    continue
-
-                latitude, longitude, measured_at, pm25 = _read_pm25(station, reading)
-            except (ValueError, TypeError, KeyError, OverflowError):
-                rejected["invalid_record"] += 1
-                continue
-
-            if measured_at > fetched_at:
+        for measurement in _station_readings(item, city, rejected):
+            if measurement.measured_at > fetched_at:
                 rejected["future"] += 1
                 continue
-            if fetched_at - measured_at > MAX_AGE:
+            if fetched_at - measurement.measured_at > MAX_AGE:
                 rejected["stale"] += 1
                 continue
 
-            if location_id in latest_by_location:
+            location_id = measurement.location_id
+            previous = latest_by_location.get(location_id)
+            if previous is not None:
                 rejected["duplicate_location"] += 1
-                *_, previous_time, _ = latest_by_location[location_id]
-                if previous_time >= measured_at:
+                if previous.measured_at >= measurement.measured_at:
                     continue
-
-            latest_by_location[location_id] = (
-                location_id, station["name"], latitude, longitude, sensor_id, measured_at, pm25
-            )
+            latest_by_location[location_id] = measurement
 
     rows = list(latest_by_location.values())
-    ages = [int((fetched_at - timestamp).total_seconds() / 60) for *_, timestamp, _ in rows]
+    ages = [int((fetched_at - row.measured_at).total_seconds() / 60) for row in rows]
     report = {
         "discovered": len(snapshot),
         "accepted": len(rows),

@@ -8,7 +8,7 @@ import mlflow
 import numpy as np
 import pandas as pd
 
-from .backtest import setup_tracking
+from .backtest import log_metrics, setup_tracking
 from .conformal import DISTANCE_SCALE_KM, TARGET, calibration_radius, interval, interval_metrics
 from .evaluation import HIGH_PM
 from .features import DEFAULT_DELAY, HORIZONS, HOUR, LABEL_LOOKAHEAD, hourly_panels, load_air
@@ -159,11 +159,7 @@ def _save_reports(output, results, radii):
 def _log_reports(output, summary):
     for record in summary.to_dict("records"):
         prefix = f"{record.pop('kind')}_h{record.pop('horizon')}"
-        metrics = {}
-        for name, value in record.items():
-            if pd.notna(value):
-                metrics[f"{prefix}_{name}"] = float(value)
-        mlflow.log_metrics(metrics)
+        log_metrics(prefix, record)
     for path in output.iterdir():
         if path.name != "predictions.csv.gz":
             mlflow.log_artifact(str(path))

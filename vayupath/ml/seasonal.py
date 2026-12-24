@@ -7,7 +7,7 @@ from pathlib import Path
 import mlflow
 import pandas as pd
 
-from .backtest import evaluate, save_run_config, setup_tracking
+from .backtest import evaluate_with_predictions, save_run_config, setup_tracking
 from .evaluation import metrics
 from .features import (
     DEFAULT_DELAY, HORIZONS, HOUR,
@@ -45,9 +45,7 @@ def score_seasons(predictions, horizon):
     return pd.concat(season_scores, ignore_index=True)
 
 
-def _save_season_scores(output, horizon):
-    path = output / f"predictions_{horizon}h.csv.gz"
-    predictions = pd.read_csv(path, float_precision="round_trip")
+def _save_season_scores(output, horizon, predictions):
     scores = score_seasons(predictions, horizon)
     scores.to_csv(output / f"seasonal_{horizon}h.csv", index=False)
 
@@ -90,11 +88,14 @@ def run(root, year, variant):
             info, features = examples_for_horizon(
                 history, labels, stations, lags, horizon, DEFAULT_DELAY, weather
             )
-            monthly, pooled = evaluate(info, features, windows[horizon], horizon, output)
+            monthly, summary, predictions = evaluate_with_predictions(
+                info, features, windows[horizon], horizon, output
+            )
             del info, features
             results["folds"].append(monthly)
-            results["summary"].append(pooled)
-            results["seasonal"].append(_save_season_scores(output, horizon))
+            results["summary"].append(summary)
+            results["seasonal"].append(_save_season_scores(output, horizon, predictions))
+            del predictions
 
         for name, tables in results.items():
             path = output / f"{name}.csv"

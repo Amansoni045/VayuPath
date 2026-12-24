@@ -2,9 +2,11 @@
 
 Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2.5? Would leaving later help more? VayuPath aims to compare those choices using air-quality forecasts, travel time and uncertainty. The planned exposure index is an estimate, not a medical dose.
 
-**Week 0 · Hourly collector.** Live OpenAQ discovery and transactional writes tested. GitHub Actions requests collection at :17 and :41 UTC (:47 and :11 IST). Each run checks the actual UTC hour and fetches only missing city batches. Both triggers can be delayed or skipped. Forecasting and routing are planned.
+The hourly collector stores pollution and weather snapshots. Offline experiments use a separate historical dataset to forecast station readings and estimate PM2.5 between monitors. Routing and departure recommendations are still planned.
 
-## Start here
+## Week 0 · Hourly collector
+
+GitHub Actions requests collection at :17 and :41 UTC (:47 and :11 IST). Each run checks the actual UTC hour and fetches only missing city batches. Both triggers can be delayed or skipped.
 
 Read [the first lesson](docs/01-snapshots.md) alongside the code. Nothing needs to run for this walkthrough.
 
@@ -14,7 +16,8 @@ Read [the first lesson](docs/01-snapshots.md) alongside the code. Nothing needs 
 | [quality.py](vayupath/quality.py) | Validate fields, convert times and count rejected records |
 | [schema.sql](sql/schema.sql) | Keep raw snapshots and typed records in PostgreSQL |
 | [collect.py](vayupath/collect.py) | Coordinate one collection batch and isolate failures by city and source |
-| [test_quality.py](tests/test_quality.py) | Describe expected behaviour with synthetic inputs |
+| [test_quality.py](tests/test_quality.py), [test_openaq.py](tests/test_openaq.py) | Check readings, weather hours and fallback behaviour |
+| [test_schedule.py](tests/test_schedule.py) | Check that retries skip completed batches |
 | [collect.yml](.github/workflows/collect.yml) | Hourly collection with a manual run option |
 
 The first six cities are Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Faridabad. Each gets one approximate weather reference point. This does not cover all of NCR or capture street-level weather.
@@ -44,7 +47,7 @@ The annual notebook covers December 2025 through November 2026 UTC. The hourly w
 
 1. [history.py](vayupath/history.py) freezes the six-city sensor registry and downloads [OpenAQ hourly measurements](https://docs.openaq.org/api/operations/sensor_hourly_measurements_get_v3_sensors__sensors_id__hours_get) in 28-day chunks. Every completed sensor chunk is cached as compressed JSON. Retries reuse completed files, including empty responses. For refreshed upstream data, use a new output folder.
 2. [clean_history.py](vayupath/clean_history.py) rebuilds hourly.csv and quality.json from those local files. An hour belongs to the interval containing its UTC start. The right boundary is exclusive. Gaps stay missing. A conflicting duplicate keeps the first valid value and gets a flag. Six equal readings in a row trigger review. A missing chunk stops the build.
-3. [test_history.py](tests/test_history.py) describes five offline checks using synthetic readings.
+3. [test_history.py](tests/test_history.py) checks time windows, missing readings, sensor flags and reproducible rebuilds with synthetic data.
 4. [requirements-eda.txt](requirements-eda.txt) keeps notebook dependencies out of the hourly job.
 5. [The EDA notebook](notebooks/01_air_quality_eda.ipynb) reads local files, displays IST patterns and compares station pairs using overlapping hours.
 
@@ -64,14 +67,16 @@ python -m jupyter lab notebooks/01_air_quality_eda.ipynb
 
 ## Week 2 · Station forecasting
 
-**Written, unexecuted.** Start with the [file-by-file walkthrough](docs/02-forecasting.md). The offline experiment compares persistence, seasonal naive, Ridge and LightGBM over weekly time splits at 1, 3, 6 and 24 hours. The model dependencies and tests are separate from the production collector. No forecast metrics are available yet.
+The [forecasting walkthrough](docs/02-forecasting.md) follows one prediction from the latest available reading to its evaluation. Weekly backtests compare persistence, seasonal naive, Ridge and LightGBM at 1, 3, 6 and 24 hours. The [seasonal comparison](vayupath/ml/seasonal.py) repeats the experiment with monthly splits and measures the effect of removing weather or neighbour features.
 
-## Build order
+## Week 3 · Estimates between stations
 
-1. Verify collection, map station identities, load history and study gaps and sensor anomalies.
-2. Compare persistence, seasonal naive, ridge and LightGBM at 1, 3, 6 and 24 hours using rolling time splits. Report MAE by horizon and during severe episodes.
-3. Hold out entire stations, evaluate spatial interpolation and calibrate uncertainty intervals. Measure coverage and width.
-4. Publish static forecast grids. Compare fastest and lower-exposure routes in the browser and evaluate departure times over 12 hours. Intermediate departure hours will require additional forecasts or validated interpolation.
-5. Build the Next.js and MapLibre interface, monitor live errors and publish a model card and user testing results.
+The [spatial walkthrough](docs/03-spatial.md) explains how to hide entire groups of monitors, predict their readings and measure uncertainty. The grid exporter uses historical forecasts and leaves cells blank beyond 20 km from a reporting station. The 80% interval coverage is a target to check on held-out readings.
+
+## Next steps
+
+1. Verify the refactored code against the offline tests and backtests. Check coverage and error by distance before using grids for routing.
+2. Publish static forecast grids and compare faster and lower-exposure routes in the browser. Comparing departures over 12 hours will require additional forecasts or validated interpolation.
+3. Build the Next.js and MapLibre interface, monitor live errors and publish a model card and user testing results.
 
 After the MVP, explore saved-route alerts, explanations grounded in model inputs and a contextual bandit for route preferences.

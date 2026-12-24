@@ -1,7 +1,5 @@
 # Week 2 · Forecasting at monitoring stations
 
-**Status** — Files prepared for review. No Week 2 downloads, model fits, tests or scores yet.
-
 ## Read in this order
 
 | File | Interview question |
@@ -11,7 +9,9 @@
 | [models.py](../vayupath/ml/models.py) | Persistence ko beat karna kyun important hai? |
 | [evaluation.py](../vayupath/ml/evaluation.py) | Train aur test ke beech gap kyun chahiye? |
 | [backtest.py](../vayupath/ml/backtest.py) | Same experiment repeat aur compare kaise karenge? |
+| [seasonal.py](../vayupath/ml/seasonal.py) | Winter, summer aur monsoon mein weather aur neighbours ka effect kaise compare karenge? |
 | [test_forecasting.py](../tests_ml/test_forecasting.py) | Future reading badalne par past features change toh nahi ho rahe? |
+| [test_seasonal.py](../tests_ml/test_seasonal.py) | Har target hour sahi month mein exactly ek baar count hua? |
 | [requirements-ml.txt](../requirements-ml.txt) | Hourly collector mein ML packages install kyun nahi karte? |
 
 ## Walk through one prediction
@@ -42,7 +42,13 @@ The default is an expanding training window and four consecutive one-week tests 
 - **Intervals** come from three independent LightGBM quantile models. Use the fitted median for the point forecast. Report crossing frequency before sorting the triplets for interval scoring. Compare empirical coverage and width with the nominal 80% target. Conformal calibration and station holdouts belong to Week 3.
 - **Experiment tracking** uses local MLflow with SQLite. Each run writes configuration, fold scores, a pooled summary and compressed row-level predictions under `data/history_12m/experiments/<run_id>/`. Compare the same folds with weather or neighbours removed. This experiment does not promote or deploy a model.
 
-## Later execution guide
+## Seasonal comparison
+
+December supplies the initial training history. The monthly backtest assigns an hour to the UTC month when the target interval starts. It pools January–February as winter, March–May as summer and June–September as monsoon. The EDA notebook includes December in winter and calls March–May pre-monsoon.
+
+Compare the three variants on the same horizon, season and test rows. A higher MAE after removing a feature group suggests that group helped on those rows.
+
+## Running locally
 
 Review the files before using these commands. Work from the repository root in the project environment. The historical weather cache is separate from both Neon and the PM2.5 archive.
 
@@ -53,6 +59,9 @@ python -m vayupath.ml.weather
 python -m vayupath.ml.backtest --folds 4
 python -m vayupath.ml.backtest --folds 4 --no-weather
 python -m vayupath.ml.backtest --folds 4 --no-neighbours
+python -m vayupath.ml.seasonal --year 2026 --variant full
+python -m vayupath.ml.seasonal --year 2026 --variant no_weather
+python -m vayupath.ml.seasonal --year 2026 --variant no_neighbours
 ```
 
 A no-weather run can use the existing PM files alone. Other runs require a complete local weather cache. The downloader also requests the day after the UTC range to cover intervals crossing the last midnight. The first practical session should verify units, timezone alignment and one cached response before interpreting scores.

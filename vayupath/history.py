@@ -90,38 +90,41 @@ def _fetch_hours(session, key, sensor_id, start, end):
     return list(readings)
 
 
+def _pending_chunks(root, sensors, start, end):
+    for sensor in sensors:
+        for chunk_start, chunk_end in windows(start, end):
+            path = raw_path(root, sensor["sensor_id"], chunk_start)
+            if not path.exists():
+                yield sensor, chunk_start, chunk_end, path
+
+
 def download(root, start, end, key):
     if not key or not start < end <= datetime.now(UTC):
         raise ValueError("Provide OPENAQ_API_KEY and a completed UTC date range")
     failures = []
     with client() as session:
         sensors = _load_sensors(session, key, root, start, end)
-        for sensor in sensors:
+        for sensor, chunk_start, chunk_end, path in _pending_chunks(root, sensors, start, end):
             sensor_id = sensor["sensor_id"]
-            for chunk_start, chunk_end in windows(start, end):
-                path = raw_path(root, sensor_id, chunk_start)
-                if path.exists():
-                    continue
+            sleep(REQUEST_DELAY_SECONDS)
+            try:
+                rows = _fetch_hours(session, key, sensor_id, chunk_start, chunk_end)
+            except Exception as exc:
+                response = getattr(exc, "response", None)
+                status = getattr(response, "status_code", None)
+                if status in (401, 403, 429):
+                    raise RuntimeError(f"OpenAQ HTTP {status}. Resume later.") from None
+                failures.append((sensor_id, str(chunk_start.date()), type(exc).__name__))
+                if len(failures) >= MAX_FAILURES:
+                    raise RuntimeError(f"Download paused. Retry missing chunks: {failures}") from None
+                continue
 
-                sleep(REQUEST_DELAY_SECONDS)
-                try:
-                    rows = _fetch_hours(session, key, sensor_id, chunk_start, chunk_end)
-                except Exception as exc:
-                    response = getattr(exc, "response", None)
-                    status = getattr(response, "status_code", None)
-                    if status in (401, 403, 429):
-                        raise RuntimeError(f"OpenAQ HTTP {status}. Resume later.") from None
-                    failures.append((sensor_id, str(chunk_start.date()), type(exc).__name__))
-                    if len(failures) >= MAX_FAILURES:
-                        raise RuntimeError(f"Download paused. Retry missing chunks: {failures}") from None
-                    continue
-
-                write_json(path, {
-                    "sensor_id": sensor_id,
-                    "retrieved_at": datetime.now(UTC).isoformat(),
-                    "results": rows,
-                })
-                print(sensor["city"], sensor_id, chunk_start.date(), len(rows), "raw rows")
+            write_json(path, {
+                "sensor_id": sensor_id,
+                "retrieved_at": datetime.now(UTC).isoformat(),
+                "results": rows,
+            })
+            print(sensor["city"], sensor_id, chunk_start.date(), len(rows), "raw rows")
     if failures:
         raise RuntimeError(f"Retry missing chunks: {failures}")
 

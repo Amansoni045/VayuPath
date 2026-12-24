@@ -4,7 +4,7 @@ Imagine a commuter asking at 09:10 IST whether to leave at 10:00. A future model
 
 ## Trace one synthetic reading
 
-Open [the tests](../tests/test_quality.py) and find ROW. The example is fictional.
+Open [the tests](../tests/test_quality.py) and find `CPCB_ROW`. The example is fictional.
 
 | Field | Example | Meaning |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Open [the tests](../tests/test_quality.py) and find ROW. The example is fictiona
 
 1. [air_snapshot](../vayupath/sources.py) asks for one city and pollutant. If the provider splits the response across pages, the offset advances by the number of rows received.
 2. [clean_air](../vayupath/quality.py) checks the city and pollutant again. It converts 09:00 IST to 03:30 UTC, then parses "120" as 120.0. The example fetch is at 03:40 UTC, so the update is ten minutes old.
-3. Pass the row twice on paper. The first copy fills a dictionary entry keyed by station and update time. The second increments the duplicate counter. Within one batch the first valid copy wins, even if the second value differs. Both remain in the raw snapshot.
+3. Pass the row twice on paper. The first copy adds the station and update time to the `seen` set. The second increments the duplicate counter. Within one batch the first valid copy wins, even if the second value differs. Both remain in the raw snapshot.
 4. [save](../vayupath/collect.py) inserts the snapshot and its accepted rows in one transaction. A failed child insert rolls back the parent too. A separate weather failure leaves an already committed air snapshot intact.
 
 **Why keep the raw row?** If we later discover the average covers a different period, we can inspect the original fields and rebuild the cleaned dataset. Calling 120 an hourly concentration now could make the training target wrong.
