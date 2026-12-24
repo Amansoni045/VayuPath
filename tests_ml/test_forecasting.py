@@ -1,13 +1,12 @@
-"""Synthetic data only. Kept outside the hourly collector's test directory."""
-
 import unittest
 
 import numpy as np
 import pandas as pd
 
 from vayupath.ml.evaluation import metrics, rolling_windows, split
-from vayupath.ml.features import (HOUR, examples_for_horizon, hourly_panels,
-                                  lag_features, neighbour_mean, weather_features)
+from vayupath.ml.features import (
+    HOUR, examples_for_horizon, hourly_panels, lag_features, neighbour_mean, weather_features,
+)
 from vayupath.ml.models import predict_fold
 from vayupath.ml.weather import FIELDS, parse
 
@@ -16,35 +15,43 @@ class ForecastTests(unittest.TestCase):
     def setUp(self):
         self.hours = pd.date_range("2026-01-01 00:30", periods=96, freq="h", tz="UTC")
         self.air = pd.DataFrame({10: np.arange(96, dtype=float)}, index=self.hours)
-        self.meta = pd.DataFrame({"city": ["Delhi"], "latitude": [28.6],
-                                  "longitude": [77.2]}, index=[10])
+        self.meta = pd.DataFrame({
+            "city": ["Delhi"],
+            "latitude": [28.6],
+            "longitude": [77.2],
+        }, index=[10])
 
     def examples(self, air, horizon):
         lags = lag_features(air, self.meta, delay=2, neighbours=False)
         return examples_for_horizon(air, air, self.meta, lags, horizon, delay=2)
 
     def test_direct_targets_and_delayed_persistence(self):
-        info, x = self.examples(self.air, 6)
+        info, features = self.examples(self.air, 6)
         self.assertEqual(info.loc[48, "actual"], 54)
         self.assertEqual(info.loc[48, "persistence"], 46)
         self.assertEqual(info.loc[48, "seasonal_naive"], 30)
-        self.assertFalse({"actual", "label_ready", "target_end"} & set(x))
+        self.assertFalse({"actual", "label_ready", "target_end"} & set(features))
 
     def test_day_ahead_seasonal_value_was_available(self):
         info, _ = self.examples(self.air, 24)
         self.assertEqual(info.loc[48, "seasonal_naive"], 24)
 
     def test_future_edits_do_not_change_features(self):
-        original, x = self.examples(self.air, 1)
-        changed = self.air.copy()
-        changed.iloc[47:] = 888
-        other, y = self.examples(changed, 1)
-        pd.testing.assert_series_equal(x.loc[48], y.loc[48])
-        self.assertNotEqual(original.loc[48, "actual"], other.loc[48, "actual"])
+        original, original_features = self.examples(self.air, 1)
+        changed_air = self.air.copy()
+        changed_air.iloc[47:] = 888
+        changed, changed_features = self.examples(changed_air, 1)
+
+        pd.testing.assert_series_equal(original_features.loc[48], changed_features.loc[48])
+        self.assertNotEqual(original.loc[48, "actual"], changed.loc[48, "actual"])
 
     def test_missing_clock_hour_and_flat_run(self):
-        raw = pd.DataFrame({"end": self.hours[:8], "location_id": 10,
-                            "flags": ["flat_run"] * 6 + ["", ""], "pm25_ug_m3": 100.0})
+        raw = pd.DataFrame({
+            "end": self.hours[:8],
+            "location_id": 10,
+            "flags": ["flat_run"] * 6 + ["", ""],
+            "pm25_ug_m3": 100.0,
+        })
         history, labels = hourly_panels(raw.drop(index=6))
         self.assertEqual(history.iloc[4, 0], 100)
         self.assertTrue(pd.isna(history.iloc[5, 0]))
@@ -61,24 +68,30 @@ class ForecastTests(unittest.TestCase):
         self.assertTrue(pd.isna(result.iloc[1, 0]))
 
     def test_fold_boundaries_and_purge(self):
-        left = self.hours[48]
-        windows = list(rolling_windows(left + 24 * HOUR, 2, days=1))
+        test_start = self.hours[48]
+        windows = list(rolling_windows(test_start + 24 * HOUR, 2, days=1))
         self.assertEqual(windows[0][1], windows[1][0])
         info, _ = self.examples(self.air, 6)
         train, test, _ = split(info, *windows[1])
-        self.assertTrue(info.loc[train, "label_ready"].lt(left).all())
-        self.assertFalse(train[35])  # 35 + 6 + 2 + 5 = 48
+        self.assertTrue(info.loc[train, "label_ready"].lt(test_start).all())
+        self.assertEqual(info.loc[35, "label_ready"], test_start)
+        self.assertFalse(train[35])
+        self.assertTrue(train[34])
         self.assertEqual(test.sum(), 24)
         self.assertFalse(test[72])
 
     def test_weather_uses_target_midpoint_and_older_forecast_for_24h(self):
         info, _ = self.examples(self.air, 24)
-        row = info.iloc[[48]]
-        key = pd.MultiIndex.from_tuples([("Delhi", self.hours[72].floor("h"))],
-                                        names=["city", "valid_at"])
-        data = pd.DataFrame({k: [2 if k.endswith("day2") else 1] for k in FIELDS}, index=key)
-        out = weather_features(row, data, 24)
-        self.assertEqual(out.loc[48, "temperature_2m"], 2)
+        example = info.iloc[[48]]
+        valid_hour = self.hours[72].floor("h")
+        index = pd.MultiIndex.from_tuples([("Delhi", valid_hour)], names=["city", "valid_at"])
+        forecasts = {
+            field: [2 if field.endswith("day2") else 1]
+            for field in FIELDS
+        }
+        weather = pd.DataFrame(forecasts, index=index)
+        features = weather_features(example, weather, 24)
+        self.assertEqual(features.loc[48, "temperature_2m"], 2)
 
     def test_weather_rejects_missing_hour(self):
         params = {"start_date": "2026-01-01", "end_date": "2026-01-01"}
@@ -97,9 +110,27 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(table.loc["ridge", "high_mae"], 15)
         self.assertEqual(table.loc["lightgbm", "coverage_80"], 1)
 
+    def test_crossed_interval_keeps_original_point_prediction(self):
+        predictions = pd.DataFrame({
+            "actual": [102],
+            "persistence": [95],
+            "seasonal_naive": [95],
+            "ridge": [98],
+            "lightgbm": [100],
+            "q10": [110],
+            "q90": [120],
+        })
+        scores = metrics(predictions).set_index("model").loc["lightgbm"]
+        self.assertEqual(scores["crossing_rate"], 1)
+        self.assertEqual(scores["coverage_80"], 1)
+        self.assertEqual(scores["mean_width"], 20)
+        self.assertEqual(scores["mae"], 2)
+
     def test_small_end_to_end_fit(self):
-        info, x = self.examples(self.air, 3)
+        info, features = self.examples(self.air, 3)
         train, test, _ = split(info, self.hours[72], self.hours[80])
-        result = predict_fold(x.loc[train], info.loc[train, "actual"], x.loc[test], info.loc[test])
+        result = predict_fold(
+            features.loc[train], info.loc[train, "actual"], features.loc[test], info.loc[test]
+        )
         self.assertTrue(result.index.equals(info.index[test]))
         self.assertTrue(np.isfinite(result[["ridge", "lightgbm", "q10", "q90"]]).all().all())
