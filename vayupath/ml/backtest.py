@@ -107,7 +107,7 @@ def run(args):
     stop = last_issue + HOUR
     windows = list(rolling_windows(stop, args.folds, days=FOLD_DAYS))
     first_issue = windows[0][0]
-    if first_issue - history.index.min() < pd.Timedelta(days=30):
+    if first_issue - history.index.min() < pd.Timedelta(30, unit="D"):
         raise ValueError("Leave at least 30 calendar days before the first test fold")
 
     experiments = setup_tracking(args.root, "vayupath-stations")

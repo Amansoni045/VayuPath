@@ -7,7 +7,7 @@ from ..clean_history import FLAT_RUN_HOURS
 from .weather import UNITS
 
 HORIZONS = (1, 3, 6, 24)
-HOUR = pd.Timedelta(hours=1)
+HOUR = pd.Timedelta(1, unit="h")
 DEFAULT_DELAY = 2
 LABEL_LOOKAHEAD = FLAT_RUN_HOURS - 1
 EARTH_RADIUS_KM = 6371

@@ -8,7 +8,7 @@ HIGH_PM = 250.0
 def rolling_windows(end, folds, days=7):
     if folds < 1 or days < 1:
         raise ValueError("Use positive fold count and duration")
-    step = pd.Timedelta(days=days)
+    step = pd.Timedelta(days, unit="D")
     for folds_back in range(folds, 0, -1):
         start = end - folds_back * step
         yield start, start + step

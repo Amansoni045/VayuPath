@@ -26,7 +26,7 @@ def month_windows(times, year, horizon):
     issue_boundaries = target_starts - (horizon - 1) * HOUR
 
     history_length = issue_boundaries[0] - times[0]
-    if history_length < pd.Timedelta(days=30) or times[-1] < target_starts[-1]:
+    if history_length < pd.Timedelta(30, unit="D") or times[-1] < target_starts[-1]:
         raise ValueError("Need 30 days before first issue and targets through September")
     return list(pairwise(issue_boundaries))
 

@@ -14,7 +14,7 @@ from ..sources import CITIES, VARIABLES, client, fetch
 ROOT = Path("data/history_12m")
 URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
 UNITS = {**VARIABLES, "surface_pressure": "hPa"}
-ONE_DAY = pd.Timedelta(days=1)
+ONE_DAY = pd.Timedelta(1, unit="D")
 FIELDS = {
     f"{field}_previous_day{day}": unit
     for day in (1, 2)

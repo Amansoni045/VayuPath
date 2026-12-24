@@ -18,7 +18,7 @@ def time_windows(clock, calibration_days=28, test_days=7):
 
     last_calibration_issue = test[0] - label_delay - HOUR
     calibration = pd.date_range(end=last_calibration_issue, periods=calibration_days * 24, freq="h")
-    if calibration[0] - clock.min() < pd.Timedelta(days=30):
+    if calibration[0] - clock.min() < pd.Timedelta(30, unit="D"):
         raise ValueError("Need at least 30 days before calibration")
     return calibration, test
 
