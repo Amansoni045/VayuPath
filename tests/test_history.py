@@ -1,5 +1,3 @@
-"""Synthetic hourly data only. No API, secrets or database required."""
-
 import csv
 import json
 import unittest
@@ -18,8 +16,10 @@ def reading(hour, value=10):
     start = START + hour * HOUR
     return {
         "parameter": {"name": "pm25", "units": "µg/m³"},
-        "period": {"datetimeFrom": {"utc": start.isoformat()},
-                   "datetimeTo": {"utc": (start + HOUR).isoformat()}},
+        "period": {
+            "datetimeFrom": {"utc": start.isoformat()},
+            "datetimeTo": {"utc": (start + HOUR).isoformat()},
+        },
         "value": value,
     }
 
@@ -32,43 +32,70 @@ class HistoryTests(unittest.TestCase):
 
     def test_zero_peak_padding_and_duplicate(self):
         counts = Counter()
-        rows = clean_chunk([reading(-1), reading(0, 0), reading(0, 3), reading(1, 800),
-                            reading(2, None), reading(3, -1), reading(4)],
-                           START, START + 4 * HOUR, counts)
-        self.assertEqual([r["pm25_ug_m3"] for r in rows.values()], [0, 800])
+        readings = [
+            reading(-1),
+            reading(0, 0),
+            reading(0, 3),
+            reading(1, 800),
+            reading(2, None),
+            reading(3, -1),
+            reading(4),
+        ]
+        rows = clean_chunk(readings, START, START + 4 * HOUR, counts)
+        self.assertEqual([row["pm25_ug_m3"] for row in rows.values()], [0, 800])
         self.assertIn("conflict", rows[START]["flags"])
-        self.assertEqual((counts["padding"], counts["duplicate"], counts["negative"],
-                          counts["invalid_record"]), (2, 1, 1, 1))
+        self.assertEqual(counts["padding"], 2)
+        self.assertEqual(counts["duplicate"], 1)
+        self.assertEqual(counts["negative"], 1)
+        self.assertEqual(counts["invalid_record"], 1)
 
     def test_units_interval_and_partial_hour(self):
-        bad = reading(0)
-        bad["parameter"]["units"] = "ppm"
-        short = reading(1)
-        short["period"]["datetimeTo"]["utc"] = (START + HOUR).isoformat()
+        wrong_unit = reading(0)
+        wrong_unit["parameter"]["units"] = "ppm"
+        zero_duration = reading(1)
+        zero_duration["period"]["datetimeTo"]["utc"] = (START + HOUR).isoformat()
         partial = dict(reading(2), coverage={"percentComplete": 75})
-        rows = clean_chunk([bad, short, partial], START, START + 3 * HOUR, Counter())
+        rows = clean_chunk([wrong_unit, zero_duration, partial], START, START + 3 * HOUR, Counter())
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[START + 2 * HOUR]["flags"], ["partial"])
 
     def test_flat_run_stops_at_gap(self):
-        rows = clean_chunk([reading(i) for i in [0, 1, 2, 3, 4, 5, 7]],
-                           START, START + 8 * HOUR, Counter())
+        readings = [reading(hour) for hour in [0, 1, 2, 3, 4, 5, 7]]
+        rows = clean_chunk(readings, START, START + 8 * HOUR, Counter())
         flag_runs(list(rows.values()))
-        self.assertEqual(sum("flat_run" in r["flags"] for r in rows.values()), 6)
+        flagged = [hour for hour, row in rows.items() if "flat_run" in row["flags"]]
+        self.assertEqual(flagged, [START + hour * HOUR for hour in range(6)])
+
+    def test_flat_run_resets_when_value_changes(self):
+        readings = [reading(hour, 10) for hour in range(5)]
+        readings.extend(reading(hour, 20) for hour in range(5, 12))
+        rows = clean_chunk(readings, START, START + 12 * HOUR, Counter())
+        flag_runs(list(rows.values()))
+        for hour, row in enumerate(rows.values()):
+            expected = ["flat_run"] if hour >= 5 else []
+            self.assertEqual(row["flags"], expected)
 
     def test_offline_rebuild_includes_empty_sensor(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
             write_json(root / "registry.json", {
                 "start": START.isoformat(), "end": (START + 3 * HOUR).isoformat(),
                 "sensors": [{"sensor_id": 1}, {"sensor_id": 2}],
             })
-            for sid, rows in [(1, [reading(0), reading(2)]), (2, [])]:
-                write_json(raw_path(root, sid, START), {"sensor_id": sid, "results": rows})
+            for sensor_id, rows in [(1, [reading(0), reading(2)]), (2, [])]:
+                write_json(raw_path(root, sensor_id, START), {"sensor_id": sensor_id, "results": rows})
+            csv_path = root / "hourly.csv"
+            report_path = root / "quality.json"
             build(root)
+            first_csv = csv_path.read_bytes()
+            first_report = report_path.read_bytes()
+
             build(root)
-            reports = json.loads((root / "quality.json").read_text())
+            self.assertEqual(csv_path.read_bytes(), first_csv)
+            self.assertEqual(report_path.read_bytes(), first_report)
+
+            reports = json.loads(first_report)
             self.assertEqual(reports[0]["interior_gaps"], 1)
             self.assertEqual(reports[1]["missing_hours"], 3)
-            with (root / "hourly.csv").open() as stream:
+            with csv_path.open() as stream:
                 self.assertEqual(len(list(csv.DictReader(stream))), 2)
