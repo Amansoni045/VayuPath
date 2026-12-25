@@ -33,8 +33,8 @@ class SpatialTests(unittest.TestCase):
         sites = [[0, 0], [10, 0], [0, 10]]
         forecasts = [[5, 10, 15], [15, 20, 25], [25, 30, 35]]
         result = interpolate(sites, forecasts, [[2, 2], [10, 0]])
-        self.assertAlmostEqual(result.estimate.iloc[0], 16)
-        self.assertNotAlmostEqual(result.idw.iloc[0], 16)
+        self.assertAlmostEqual(result.residual.iloc[0], 16)
+        self.assertAlmostEqual(result.estimate.iloc[0], 90 / 7)
         np.testing.assert_allclose(result.loc[1, BOUNDS], forecasts[1])
 
     def test_missing_donors_coincident_sites_and_distance_limit(self):
@@ -174,3 +174,15 @@ class SpatialTests(unittest.TestCase):
                 self.assertEqual(len(cells), grid["width"] * grid["height"])
                 self.assertIn(None, cells)
                 self.assertTrue(any(cell is not None for cell in cells))
+
+    def test_grouped_grid_uses_separate_spatial_and_station_profiles(self):
+        from vayupath.ml.grid import map_payload
+
+        stations = self.meta.reset_index().assign(lower=5, estimate=10, upper=15)
+        profiles = {"station": {"factors": {"all": [0.5, 1]}},
+                    "spatial": {"factors": {"all": [0.8, 2]}}}
+        payload = map_payload(self.times[0], 6, stations, profiles)
+        cell = next(cell for cell in payload["cells"] if cell is not None)
+        self.assertEqual(cell[:3], [10, 2, 30])
+        self.assertEqual(payload["stations"][0]["upper"], 20)
+        self.assertIn(None, payload["cells"])

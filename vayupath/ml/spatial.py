@@ -71,7 +71,7 @@ def interpolate(sites, forecasts, targets):
     sites = sites[valid]
     forecasts = forecasts[valid]
     if len(sites) == 0:
-        columns = BOUNDS + ["nearest_km", "nearest", "idw"]
+        columns = BOUNDS + ["nearest_km", "nearest", "residual", "residual_lower", "residual_upper"]
         return pd.DataFrame(np.nan, index=range(len(targets)), columns=columns)
     if (forecasts < 0).any() or (np.diff(forecasts, axis=1) < 0).any():
         raise ValueError("Expected nonnegative ordered forecast bounds")
@@ -84,17 +84,18 @@ def interpolate(sites, forecasts, targets):
     lower, median, upper = forecasts.T
     station_trend, target_trend = _regional_trend(sites, targets, median)
     residuals = median - station_trend
-    estimate = target_trend + weighted_mean(residuals)
-    estimate = estimate.clip(median.min(), median.max())
+    residual = (target_trend + weighted_mean(residuals)).clip(median.min(), median.max())
 
     result = pd.DataFrame({
-        "lower": np.maximum(0, estimate - weighted_mean(median - lower)),
-        "estimate": estimate,
-        "upper": estimate + weighted_mean(upper - median),
+        "lower": weighted_mean(lower),
+        "estimate": weighted_mean(median),
+        "upper": weighted_mean(upper),
         "nearest_km": nearest_km,
         "nearest": median[nearest[:, 0]],
-        "idw": weighted_mean(median),
+        "residual": residual,
+        "residual_lower": np.maximum(0, residual - weighted_mean(median - lower)),
+        "residual_upper": residual + weighted_mean(upper - median),
     })
     too_far = result.nearest_km > MAX_DISTANCE_KM
-    result.loc[too_far, BOUNDS + ["nearest", "idw"]] = np.nan
+    result.loc[too_far, result.columns != "nearest_km"] = np.nan
     return result

@@ -3,7 +3,9 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from vayupath.ml.conformal import calibration_radius, interval, interval_metrics
+from vayupath.ml.conformal import (
+    calibrated_interval, calibration_radius, fit_intervals, interval, interval_metrics,
+)
 
 
 class ConformalTests(unittest.TestCase):
@@ -52,3 +54,29 @@ class ConformalTests(unittest.TestCase):
         changed = interval(self.rows.assign(actual=999), radius)
         for original_bound, changed_bound in zip(original, changed):
             pd.testing.assert_series_equal(original_bound, changed_bound)
+
+    def test_group_calibration_uses_distance_and_forecast_risk_only(self):
+        near = pd.concat([self.rows] * 25, ignore_index=True).assign(actual=25)
+        far = near.assign(nearest_km=12, actual=35)
+        elevated = near.assign(lower=100, estimate=125, upper=150, actual=175)
+        elevated.loc[97:, "actual"] = 225
+        calibration = pd.concat([near, far, elevated], ignore_index=True)
+        profile = fit_intervals(calibration)
+        targets = calibration.iloc[[0, 100, 200]]
+        low, high = calibrated_interval(targets.drop(columns="actual"), profile)
+        np.testing.assert_allclose(high, [25, 35, 225])
+        self.assertTrue((low <= targets.estimate).all())
+        changed = calibrated_interval(targets.assign(actual=999), profile)
+        pd.testing.assert_series_equal(high, changed[1])
+
+    def test_sparse_groups_use_pooled_calibration(self):
+        rows = pd.concat([self.rows] * 25, ignore_index=True)
+        profile = fit_intervals(rows)
+        self.assertNotIn("elevated_far", profile["factors"])
+        target = rows.assign(nearest_km=15, upper=150)
+        low, high = calibrated_interval(target, profile)
+        self.assertTrue((low <= target.estimate).all())
+        self.assertTrue((high >= target.estimate).all())
+        self.assertEqual(fit_intervals(self.rows), {"fallback": 4})
+        with self.assertRaises(ValueError):
+            fit_intervals(rows.assign(nearest_km=-1))

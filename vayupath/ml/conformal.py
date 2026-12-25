@@ -30,9 +30,7 @@ def interval(frame, radius):
     return _scaled_bounds(frame, radius, distance_scale(frame))
 
 
-def calibration_radius(calibration, target=TARGET):
-    if not 0 < target < 1:
-        raise ValueError("Coverage target must lie between zero and one")
+def _valid_rows(calibration):
     rows = calibration.dropna(subset=BOUNDS + ["nearest_km", "actual"])
     if "horizon" in rows and rows.horizon.nunique() > 1:
         raise ValueError("Calibrate each forecast horizon separately")
@@ -42,6 +40,14 @@ def calibration_radius(calibration, target=TARGET):
     if (np.diff(values[:, :len(BOUNDS)], axis=1) < 0).any():
         raise ValueError("Invalid calibration targets or quantiles")
 
+    distance_scale(rows)
+    return rows
+
+
+def calibration_radius(calibration, target=TARGET):
+    if not 0 < target < 1:
+        raise ValueError("Coverage target must lie between zero and one")
+    rows = _valid_rows(calibration)
     rank = ceil((len(rows) + 1) * target)
     if rank > len(rows):
         raise ValueError("Too few calibration examples for this coverage target")
@@ -66,3 +72,59 @@ def interval_metrics(frame):
         result[f"{prefix}_coverage"] = rows.actual.between(lower, upper).mean()
         result[f"{prefix}_width"] = (upper - lower).mean()
     return result
+
+
+RISK_UPPER = 150.0
+MIN_GROUP = 100
+MIN_SPREAD = 10.0
+CALIBRATION_METHOD = "idw_grouped_v1"
+
+
+def _groups(rows):
+    risk = rows.upper.ge(RISK_UPPER).map({True: "elevated", False: "normal"})
+    band = np.select([rows.nearest_km <= 5, rows.nearest_km <= 10], ["near", "mid"], "far")
+    return risk, risk + "_" + band
+
+
+def _spreads(rows):
+    lower = (rows.estimate - rows.lower).clip(lower=MIN_SPREAD)
+    upper = (rows.upper - rows.estimate).clip(lower=MIN_SPREAD)
+    return lower, upper
+
+
+def _factor(scores, probability):
+    rank = ceil((len(scores) + 1) * probability)
+    return max(0.0, float(np.partition(scores, rank - 1)[rank - 1]))
+
+
+def fit_intervals(calibration):
+    rows = _valid_rows(calibration)
+    if len(rows) < MIN_GROUP:
+        return {"fallback": calibration_radius(rows)}
+
+    risk, groups = _groups(rows)
+    factors = {}
+    for name, sample in [("all", rows), *rows.groupby(risk), *rows.groupby(groups)]:
+        if len(sample) < MIN_GROUP:
+            continue
+        lower, upper = _spreads(sample)
+        error = sample.actual - sample.estimate
+        upper_probability = 0.98 if name.startswith("elevated") else 0.95
+        factors[name] = [
+            _factor(-error / lower, 0.85),
+            _factor(error / upper, upper_probability),
+        ]
+    return {"factors": factors}
+
+
+def calibrated_interval(rows, profile):
+    if "fallback" in profile:
+        return interval(rows, profile["fallback"])
+
+    risk, groups = _groups(rows)
+    factors = profile["factors"]
+    selected = [factors.get(group, factors.get(level, factors["all"]))
+                for level, group in zip(risk, groups)]
+    low_factor, high_factor = np.asarray(selected).reshape(-1, 2).T
+    lower, upper = _spreads(rows)
+    return (rows.estimate - lower * low_factor).clip(lower=0), rows.estimate + upper * high_factor

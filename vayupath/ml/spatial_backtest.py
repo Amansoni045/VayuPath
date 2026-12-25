@@ -9,7 +9,10 @@ import numpy as np
 import pandas as pd
 
 from .backtest import log_metrics, setup_tracking
-from .conformal import DISTANCE_SCALE_KM, TARGET, calibration_radius, interval, interval_metrics
+from .conformal import (
+    CALIBRATION_METHOD, DISTANCE_SCALE_KM, TARGET, RISK_UPPER, MIN_GROUP,
+    calibrated_interval, calibration_radius, fit_intervals, interval, interval_metrics,
+)
 from .evaluation import HIGH_PM
 from .features import DEFAULT_DELAY, HORIZONS, HOUR, LABEL_LOOKAHEAD, hourly_panels, load_air
 from .models import SEED
@@ -60,13 +63,19 @@ def target_rows(forecasts, meta, labels, donors, targets, times, horizon, spatia
     return rows.reset_index()
 
 
-def _apply_radius(test, radius, kind, fold):
-    lower, upper = interval(test, radius)
-    return test.assign(kind=kind, fold=fold, radius=radius, cal_lower=lower, cal_upper=upper)
+def _residual_rows(rows):
+    return rows.assign(estimate=rows.residual, lower=rows.residual_lower, upper=rows.residual_upper)
 
 
 def apply_calibration(calibration, test, kind, fold):
-    return _apply_radius(test, calibration_radius(calibration), kind, fold)
+    old_calibration, old_test = calibration, test
+    if kind == "spatial":
+        old_calibration = _residual_rows(calibration)
+        old_test = _residual_rows(test)
+    old_low, old_high = interval(old_test, calibration_radius(old_calibration))
+    lower, upper = calibrated_interval(test, fit_intervals(calibration))
+    return test.assign(kind=kind, fold=fold, cal_lower=lower, cal_upper=upper,
+                       old_lower=old_low, old_upper=old_high)
 
 
 def evaluate_horizon(history, labels, meta, weather, groups, windows, horizon):
@@ -98,13 +107,12 @@ def evaluate_horizon(history, labels, meta, weather, groups, windows, horizon):
     test = target_rows(
         predictions, meta, labels, stations, stations, test_times, horizon, spatial=False
     )
-    station_radius = calibration_radius(calibration)
-    test_results.append(_apply_radius(test, station_radius, "station", -1))
+    test_results.append(apply_calibration(calibration, test, "station", -1))
 
     map_calibration = pd.concat(spatial_calibrations, ignore_index=True)
     radii = {
-        "station": station_radius,
-        "spatial": calibration_radius(map_calibration),
+        "station": fit_intervals(calibration),
+        "spatial": fit_intervals(map_calibration),
     }
     return pd.concat(test_results, ignore_index=True), radii
 
@@ -114,6 +122,12 @@ def score(rows):
     matched = rows.dropna(subset=["actual", "estimate"])
     error = matched.estimate - matched.actual
     high_pollution = matched.actual >= HIGH_PM
+    for prefix in ("old", "cal"):
+        lower, upper = matched[f"{prefix}_lower"], matched[f"{prefix}_upper"]
+        covered = matched.actual.between(lower, upper)
+        result[f"{prefix}_coverage"] = covered.mean()
+        result[f"{prefix}_width"] = (upper - lower).mean()
+        result[f"{prefix}_high_coverage"] = covered[high_pollution].mean()
     result.update(
         mae=error.abs().mean(),
         rmse=np.sqrt((error ** 2).mean()),
@@ -122,7 +136,7 @@ def score(rows):
         high_mae=error[high_pollution].abs().mean(),
     )
     if rows.kind.iloc[0] == "spatial":
-        for method in ("nearest", "idw"):
+        for method in ("nearest", "residual"):
             result[f"{method}_mae"] = (matched[method] - matched.actual).abs().mean()
     return result
 
@@ -165,11 +179,17 @@ def _log_reports(output, summary):
             mlflow.log_artifact(str(path))
 
 
-def run(root, folds=5, calibration_days=28, test_days=7):
+def run(root, folds=5, calibration_days=28, test_days=7, test_start=None):
     air, meta = load_air(root)
     history, labels = hourly_panels(air)
     weather = load_weather(root)
     groups = station_groups(meta, folds)
+    if test_start:
+        start = pd.Timestamp(test_start, tz="Asia/Kolkata").tz_convert("UTC")
+        stop = start + (24 * test_days - 1 + max(HORIZONS) + DEFAULT_DELAY + LABEL_LOOKAHEAD) * HOUR
+        if start not in history.index or stop not in history.index:
+            raise ValueError("Test window outside hourly data")
+        history, labels = history.loc[:stop], labels.loc[:stop]
     windows = time_windows(history.index, calibration_days, test_days)
     calibration, test = windows
 
@@ -180,6 +200,9 @@ def run(root, folds=5, calibration_days=28, test_days=7):
         config = {
             "horizons": list(HORIZONS),
             "seed": SEED,
+            "method": CALIBRATION_METHOD,
+            "risk_upper": RISK_UPPER,
+            "min_group": MIN_GROUP,
             "target_coverage": TARGET,
             "folds": folds,
             "block_km": BLOCK_KM,
@@ -220,5 +243,6 @@ if __name__ == "__main__":
     parser.add_argument("--folds", type=int, default=5)
     parser.add_argument("--calibration-days", type=int, default=28)
     parser.add_argument("--test-days", type=int, default=7)
+    parser.add_argument("--test-start", help="First forecast date, YYYY-MM-DD in India")
     args = parser.parse_args()
-    run(args.root, args.folds, args.calibration_days, args.test_days)
+    run(args.root, args.folds, args.calibration_days, args.test_days, args.test_start)

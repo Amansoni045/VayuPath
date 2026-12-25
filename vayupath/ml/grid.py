@@ -8,7 +8,10 @@ import numpy as np
 import pandas as pd
 
 from ..sources import NCR_BBOX
-from .conformal import DISTANCE_SCALE_KM, TARGET, interval
+from .conformal import (
+    CALIBRATION_METHOD, DISTANCE_SCALE_KM, MIN_GROUP, RISK_UPPER, TARGET,
+    calibrated_interval, interval,
+)
 from .features import HORIZONS, HOUR
 from .spatial import BOUNDS, K, KM_PER_DEGREE, MAX_DISTANCE_KM, ORIGIN, interpolate, xy
 
@@ -34,9 +37,14 @@ def grid_points():
     return layout, points
 
 
-def _grid_cells(stations, points, radius):
+def _grid_cells(stations, points, profile):
     forecasts = interpolate(xy(stations), stations[BOUNDS].to_numpy(), points)
-    lower, upper = interval(forecasts, radius)
+    if isinstance(profile, dict):
+        lower, upper = calibrated_interval(forecasts, profile)
+    else:
+        forecasts = forecasts.assign(estimate=forecasts.residual, lower=forecasts.residual_lower,
+                                     upper=forecasts.residual_upper)
+        lower, upper = interval(forecasts, profile)
     cells = []
     for estimate, low, high, distance in zip(forecasts.estimate, lower, upper, forecasts.nearest_km):
         if pd.isna(estimate):
@@ -49,11 +57,14 @@ def _grid_cells(stations, points, radius):
 def map_payload(issue, horizon, stations, radii):
     layout, points = grid_points()
     cells = _grid_cells(stations, points, radii["spatial"])
-    lower, upper = interval(stations.assign(nearest_km=0.0), radii["station"])
+    grouped = isinstance(radii["spatial"], dict)
+    bounds = calibrated_interval if grouped else interval
+    lower, upper = bounds(stations.assign(nearest_km=0.0), radii["station"])
     markers = stations.assign(lower=lower, upper=upper)
     marker_fields = ["location_id", "city", "longitude", "latitude", *BOUNDS]
     return {
         "mode": "historical_replay",
+        "method": CALIBRATION_METHOD if grouped else "residual_v1",
         "issue_utc": issue.isoformat(),
         "horizon_hours": horizon,
         "target_end_utc": (issue + horizon * HOUR).isoformat(),
@@ -87,6 +98,13 @@ def export(run_dir):
         "distance_scale_km": DISTANCE_SCALE_KM,
         "max_distance_km": MAX_DISTANCE_KM,
     }
+    grouped = "method" in config
+    if grouped:
+        expected.update(method=CALIBRATION_METHOD, risk_upper=RISK_UPPER, min_group=MIN_GROUP)
+    for horizon in HORIZONS:
+        for kind in ("spatial", "station"):
+            if isinstance(radii[str(horizon)][kind], dict) != grouped:
+                raise ValueError("Interval profile does not match the calibration run")
     if any(config.get(key) != value for key, value in expected.items()):
         raise ValueError("Grid settings differ from the calibration run")
 
