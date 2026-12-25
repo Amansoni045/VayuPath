@@ -5,7 +5,7 @@ import pandas as pd
 
 from vayupath.ml.conformal import (
     CALIBRATION_METHOD, PREVIOUS_METHOD, calibrated_interval, calibration_radius,
-    fit_intervals, interval, interval_metrics,
+    fit_intervals, fit_severe, interval, interval_metrics, severe_risk, severe_upper,
 )
 
 
@@ -104,3 +104,25 @@ class ConformalTests(unittest.TestCase):
         old_low, _ = calibrated_interval(self.rows, previous)
         np.testing.assert_allclose(low, 5)
         np.testing.assert_allclose(old_low, 15)
+
+    def test_severe_limit_only_uses_forecast_signals(self):
+        calibration = pd.concat([self.rows] * 10, ignore_index=True).assign(upper=150, actual=300)
+        profile = fit_severe(calibration)
+        self.assertEqual(profile, {"source": "severe", "n": 40, "margin": 50})
+        rows = self.rows.assign(upper=[149, 150, 140, 180], nearby_upper=[249, 200, 250, 300])
+        base = pd.Series([175, 200, 180, 350], dtype=float)
+        result = severe_upper(rows, base, profile)
+        np.testing.assert_allclose(result, [175, 300, 300, 350])
+        np.testing.assert_allclose(base, [175, 200, 180, 350])
+        pd.testing.assert_series_equal(result, severe_upper(rows.drop(columns="actual"), base, profile))
+
+    def test_sparse_severe_samples_and_missing_forecasts(self):
+        calibration = pd.concat([self.rows] * 25, ignore_index=True).assign(upper=150, actual=170)
+        profile = fit_severe(calibration)
+        self.assertEqual(profile, {"source": "tail", "n": 100, "margin": 20})
+        scarce = fit_severe(calibration.head(5))
+        self.assertEqual(scarce["source"], "none")
+        rows = self.rows.assign(estimate=np.nan, upper=np.nan, nearby_upper=300)
+        self.assertFalse(severe_risk(rows).any())
+        self.assertTrue(severe_upper(rows, rows.upper, profile).isna().all())
+        pd.testing.assert_series_equal(calibration.upper, severe_upper(calibration, calibration.upper, scarce))

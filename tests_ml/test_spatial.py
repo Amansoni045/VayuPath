@@ -202,3 +202,29 @@ class SpatialTests(unittest.TestCase):
         self.assertAlmostEqual(metrics["cal_interval_score"], 14)
         self.assertEqual(metrics["previous_coverage"], 0.5)
         self.assertEqual(metrics["cal_coverage"], 1)
+
+    def test_only_nearby_reporting_donors_can_signal_a_spike(self):
+        sites = [[0, 0], [10, 0], [10.01, 0], [1, 0]]
+        forecasts = [[5, 10, 15], [15, 20, 250], [10, 25, 400], [np.nan] * 3]
+        result = interpolate(sites, forecasts, [[0, 0], [50, 0]])
+        self.assertEqual(result.nearby_upper.iloc[0], 250)
+        self.assertEqual(result.upper.iloc[0], 15)
+        self.assertTrue(pd.isna(result.nearby_upper.iloc[1]))
+
+    def test_grid_exports_severe_bounds_separately(self):
+        from vayupath.ml.grid import map_payload
+
+        stations = self.meta.reset_index().assign(lower=50, estimate=100, upper=160)
+        base = {"factors": {"all": [1, 1]}}
+        profiles = {"station": base, "spatial": base}
+        original = map_payload(self.times[0], 6, stations, profiles)
+        severe = {"source": "severe", "margin": 50}
+        profiles["severe"] = {"station": severe, "spatial": severe}
+        updated = map_payload(self.times[0], 6, stations, profiles)
+        limits = updated.pop("severe")
+        self.assertEqual(original, updated)
+        self.assertEqual(limits["station_upper"][10], 300)
+        self.assertTrue(limits["cell_upper"])
+        for index, upper in limits["cell_upper"].items():
+            self.assertIsNotNone(original["cells"][index])
+            self.assertEqual(upper, 300)

@@ -29,6 +29,15 @@ Imagine a 6-hour forecast at 09:00 IST. The target is the hourly mean ending at 
 
 The separate station benchmark uses all locations with a temporal holdout. Its calibration profile is specific to monitored sites. The grid uses the all-station forecasts plus a pooled spatial correction from held-out calibration locations. The pooled correction is for the example map only. Each spatial test fold uses its own calibration group.
 
+## Separate upper limit for severe episodes
+
+Keep the main V2 interval (`cal_lower`, `cal_upper`) intact. An additional scenario bound answers a different question. How high could PM2.5 go if a severe episode occurs? The risk flag selects where to show this scenario. It is not an alert or an estimate of the probability of a severe event.
+
+1. At prediction time flag a raw Q90 of at least 150 µg/m³. For spatial forecasts also flag a Q90 of at least 250 from any of the five nearest valid donors within 10 km. A cell without an estimate remains blank.
+2. Within each fold and horizon, use only the earlier calibration rows. At least 30 flagged observations with actual PM2.5 ≥250 allow a one-sided 90th percentile of `actual − max(250, Q90)`. Add the nonnegative margin to `max(250, Q90)` for flagged forecasts. This estimates an upper tail conditional on both the flag and severe pollution in the calibration data. It does not guarantee 90% coverage on all severe events.
+3. With fewer severe examples, use the 98th percentile of `actual − Q90` over all flagged calibration observations if at least 100 are available. Add that margin to Q90. Otherwise retain V2. Both rules use the finite-sample rank and keep the higher of the scenario and V2 upper bounds. Unflagged rows retain V2 for evaluation.
+4. Evaluate over **all** actual high-PM forecasts including missed flags. Compare V2 coverage with the fraction between `cal_lower` and `severe_upper`. Separately check flag recall, precision, the increase in width and standard V2 coverage. The grid retains the original cell schema and stores a separate `severe` object with sparse upper bounds by cell index and station ID. The station and map calibration profiles remain separate.
+
 ## Reproduce the backtests
 
 Use the Week 2 environment and the local annual files. The default backtest plans 72 quantile fits across four horizons, five spatial folds and one all-station fit per horizon. No new API keys or packages are required.
@@ -36,7 +45,7 @@ Use the Week 2 environment and the local annual files. The default backtest plan
 ```sh
 .venv/bin/python -m unittest discover -s tests_ml -v
 # First issue at midnight IST. Omit --test-start for the latest eligible week.
-for start in 2026-03-08 2026-05-08 2026-07-08 2026-11-15; do
+for start in 2026-03-08 2026-05-08 2026-07-08 2026-11-15 2026-02-01 2026-10-31; do
     .venv/bin/python -m vayupath.ml.spatial_backtest --test-start "$start"
 done
 # Replace RUN_ID with the directory printed by the completed run.
@@ -51,6 +60,25 @@ Check the local MLflow experiment `vayupath-spatial` and the run folder.
 - `grid/grid_1h.json`, `grid_3h.json`, `grid_6h.json`, `grid_24h.json` — historical replay at the latest common issue with at least three forecasts per horizon. Each cell contains estimate, lower, upper and nearest distance. Cells over 20 km from the closest available station are null.
 
 Grid spacing is approximately 1 km using a local projection. The 5 km blocks, risk threshold, distance bands and 20 km cutoff are starting choices to evaluate. Check coverage by distance, the effect of missing stations and whether residual interpolation beats plain IDW before using the grid for routing.
+
+## Severe episode results · 2026
+
+**Diagnosis.** On the four V2 development weeks, all 1,320 severe misses were above the V2 ceiling. V2 lowered the elevated upper quantile from 0.98 to 0.94 and damped wide forecast spreads. For the 333 severe forecasts covered by V1 but missed by V2, the upper bound fell by a median 65.56 µg/m³. Also, 380 out of 2,243 severe forecasts had raw Q90 below 150. A threshold on that signal alone would miss them. In March the median severe reading was 313 versus a median spatial estimate of 91.98 µg/m³.
+
+Each entry compares the same forecasts. The standard bounds and the separate severe scenario are available together. Scenario coverage below counts actuals in the range from V2 lower to the scenario upper over **all** severe forecasts. Base coverage and width refer to all scored spatial forecasts. Extra width measures the average cost of using the optional scenario across all rows, including zero for unchanged rows.
+
+| Test issues in IST | Scored | Severe | Severe coverage V2 → scenario | V2 overall | V2 width | Extra width | MLflow run |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Feb 1–7, fresh | 17,104 | 94 | 24.47% → 72.34% | 83.28% | 143.49 | 96.21 | `388d053572824c8d89cd57d9156dee18` |
+| Oct 31–Nov 6, fresh | 24,384 | 5,060 | 36.80% → 62.00% | 66.08% | 144.86 | 38.35 | `a4123d7797c94970a94f2aadd42c760e` |
+| Mar 8–14, replay | 18,978 | 308 | 0.32% → 19.16% | 79.78% | 117.86 | 48.72 | `d3b288d54e6142be9f49dba77097f414` |
+| May 8–14, replay | 22,150 | 19 | 0% → 0% | 88.24% | 97.41 | 0.42 | `27544759368945078b10d08c59e7c8bc` |
+| Jul 8–14, replay | 24,973 | 99 | 0% → 0% | 81.13% | 69.97 | 0.05 | `3a14a0eb533f4cbea8793c2153129024` |
+| Nov 15–21, replay | 29,358 | 1,817 | 50.74% → 81.62% | 78.00% | 197.07 | 77.19 | `3a1f8658da96486fae3a607de838d04b` |
+
+- **Replay.** All columns from the four earlier V2 prediction files matched exactly, including the standard intervals. Base coverage stayed at 81.55% and mean width at 124.95 µg/m³. Severe coverage rose from 923 to 1,542 out of 2,243 (41.15% → 68.75%).
+- **Fresh weeks.** The standard interval covered 73.17% with mean width 144.30 µg/m³. Severe coverage improved from 1,885 to 3,205 out of 5,154 (36.57% → 62.18%). Applying the scenario wherever flagged would add 62.20 µg/m³ to mean width and bring overall coverage to 78.68%. The Oct–Nov week accounted for 5,060 of the severe forecasts and used the sparse-sample fallback. The February week used severe examples.
+- **Limitations.** On fresh weeks the gate flagged 70.46% of forecasts with 98.99% recall and only 17.45% precision. Keep the separate scenario for uncertainty exploration. It is too broad for an automatic warning. The two summer and monsoon replays still missed all 118 severe forecasts. Counts are station, issue and horizon combinations, so they do not represent independent episodes.
 
 ## Grouped calibration v2 vs v1 · 2026
 

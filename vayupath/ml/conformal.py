@@ -2,6 +2,7 @@ from math import ceil
 
 import numpy as np
 
+from .evaluation import HIGH_PM
 from .spatial import BOUNDS
 
 TARGET = 0.80
@@ -141,3 +142,38 @@ def calibrated_interval(rows, profile):
     low_factor, high_factor = np.asarray(selected).reshape(-1, 2).T
     lower, upper = _spreads(rows, profile.get("method", PREVIOUS_METHOD))
     return (rows.estimate - lower * low_factor).clip(lower=0), rows.estimate + upper * high_factor
+
+
+SEVERE_QUANTILE = 0.90
+MIN_SEVERE = 30
+TAIL_QUANTILE = 0.98
+
+
+def severe_risk(rows):
+    risk = rows.upper.ge(RISK_UPPER)
+    if "nearby_upper" in rows:
+        risk |= rows.nearby_upper.ge(HIGH_PM)
+    return risk & rows.estimate.notna()
+
+
+def fit_severe(calibration):
+    rows = _valid_rows(calibration)
+    flagged = rows.loc[severe_risk(rows)]
+    severe = flagged.loc[flagged.actual >= HIGH_PM]
+    if len(severe) >= MIN_SEVERE:
+        excess = severe.actual - severe.upper.clip(lower=HIGH_PM)
+        return {"source": "severe", "n": len(severe), "margin": _factor(excess, SEVERE_QUANTILE)}
+    if len(flagged) >= MIN_GROUP:
+        excess = flagged.actual - flagged.upper
+        return {"source": "tail", "n": len(flagged), "margin": _factor(excess, TAIL_QUANTILE)}
+    return {"source": "none", "n": len(flagged), "margin": 0.0}
+
+
+def severe_upper(rows, base_upper, profile):
+    if profile["source"] == "none":
+        return base_upper.copy()
+    anchor = rows.upper
+    if profile["source"] == "severe":
+        anchor = anchor.clip(lower=HIGH_PM)
+    candidate = anchor + profile["margin"]
+    return base_upper.where(~severe_risk(rows), np.maximum(base_upper, candidate))

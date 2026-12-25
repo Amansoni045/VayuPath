@@ -10,10 +10,11 @@ import pandas as pd
 from ..sources import NCR_BBOX
 from .conformal import (
     CALIBRATION_METHOD, PREVIOUS_METHOD, DISTANCE_SCALE_KM, MIN_GROUP, RISK_UPPER, TARGET,
-    calibrated_interval, interval,
+    calibrated_interval, interval, severe_risk, severe_upper,
 )
+from .evaluation import HIGH_PM
 from .features import HORIZONS, HOUR
-from .spatial import BOUNDS, K, KM_PER_DEGREE, MAX_DISTANCE_KM, ORIGIN, interpolate, xy
+from .spatial import BOUNDS, K, KM_PER_DEGREE, LOCAL_KM, MAX_DISTANCE_KM, ORIGIN, interpolate, xy
 
 
 def grid_points():
@@ -37,8 +38,7 @@ def grid_points():
     return layout, points
 
 
-def _grid_cells(stations, points, profile):
-    forecasts = interpolate(xy(stations), stations[BOUNDS].to_numpy(), points)
+def _grid_cells(forecasts, profile):
     if isinstance(profile, dict):
         lower, upper = calibrated_interval(forecasts, profile)
     else:
@@ -51,18 +51,19 @@ def _grid_cells(stations, points, profile):
             cells.append(None)
         else:
             cells.append([round(value, 2) for value in (estimate, low, high, distance)])
-    return cells
+    return cells, upper
 
 
 def map_payload(issue, horizon, stations, radii):
     layout, points = grid_points()
-    cells = _grid_cells(stations, points, radii["spatial"])
+    forecasts = interpolate(xy(stations), stations[BOUNDS].to_numpy(), points)
+    cells, grid_upper = _grid_cells(forecasts, radii["spatial"])
     grouped = isinstance(radii["spatial"], dict)
     bounds = calibrated_interval if grouped else interval
     lower, upper = bounds(stations.assign(nearest_km=0.0), radii["station"])
     markers = stations.assign(lower=lower, upper=upper)
     marker_fields = ["location_id", "city", "longitude", "latitude", *BOUNDS]
-    return {
+    payload = {
         "mode": "historical_replay",
         "method": radii["spatial"].get("method", PREVIOUS_METHOD) if grouped else "residual_v1",
         "issue_utc": issue.isoformat(),
@@ -77,6 +78,18 @@ def map_payload(issue, horizon, stations, radii):
         "cells": cells,
         "stations": markers[marker_fields].to_dict("records"),
     }
+    if "severe" in radii:
+        profiles = radii["severe"]
+        cell_limits = severe_upper(forecasts, grid_upper, profiles["spatial"])
+        station_limits = severe_upper(stations, upper, profiles["station"])
+        payload["severe"] = {
+            "threshold": HIGH_PM,
+            "cell_upper": {int(i): round(value, 2)
+                           for i, value in cell_limits[severe_risk(forecasts)].items()},
+            "station_upper": {int(stations.at[i, "location_id"]): round(value, 2)
+                              for i, value in station_limits[severe_risk(stations)].items()},
+        }
+    return payload
 
 
 def _latest_common_issue(forecasts):
@@ -103,7 +116,11 @@ def export(run_dir):
         if config["method"] not in (PREVIOUS_METHOD, CALIBRATION_METHOD):
             raise ValueError("Unknown grid calibration method")
         expected.update(risk_upper=RISK_UPPER, min_group=MIN_GROUP)
+    if "severe_threshold" in config:
+        expected.update(severe_threshold=HIGH_PM, local_km=LOCAL_KM)
     for horizon in HORIZONS:
+        if ("severe" in radii[str(horizon)]) != ("severe_threshold" in config):
+            raise ValueError("Missing or unexpected severe calibration")
         for kind in ("spatial", "station"):
             profile = radii[str(horizon)][kind]
             if isinstance(profile, dict) != grouped:

@@ -13,11 +13,12 @@ from .conformal import (
     CALIBRATION_METHOD, PREVIOUS_METHOD, DISTANCE_SCALE_KM, TARGET, RISK_UPPER, MIN_GROUP,
     LOWER_QUANTILE, UPPER_QUANTILE, ELEVATED_UPPER_QUANTILE,
     calibrated_interval, calibration_radius, fit_intervals, interval, interval_metrics,
+    MIN_SEVERE, SEVERE_QUANTILE, TAIL_QUANTILE, fit_severe, severe_risk, severe_upper,
 )
 from .evaluation import HIGH_PM
 from .features import DEFAULT_DELAY, HORIZONS, HOUR, LABEL_LOOKAHEAD, hourly_panels, load_air
 from .models import SEED
-from .spatial import BLOCK_KM, BOUNDS, K, MAX_DISTANCE_KM, interpolate, station_groups, xy
+from .spatial import BLOCK_KM, BOUNDS, K, LOCAL_KM, MAX_DISTANCE_KM, interpolate, station_groups, xy
 from .station_forecasts import donor_examples, fit_forecasts, time_windows
 from .weather import ROOT, load_weather
 
@@ -77,7 +78,11 @@ def apply_calibration(calibration, test, kind, fold):
     previous = fit_intervals(calibration, PREVIOUS_METHOD)
     previous_low, previous_high = calibrated_interval(test, previous)
     lower, upper = calibrated_interval(test, fit_intervals(calibration))
+    severe = fit_severe(calibration)
+    extra_upper = severe_upper(test, upper, severe)
     return test.assign(kind=kind, fold=fold, cal_lower=lower, cal_upper=upper,
+                       severe_risk=severe_risk(test), severe_upper=extra_upper,
+                       severe_source=severe["source"], severe_margin=severe["margin"],
                        previous_lower=previous_low, previous_upper=previous_high,
                        old_lower=old_low, old_upper=old_high)
 
@@ -117,6 +122,7 @@ def evaluate_horizon(history, labels, meta, weather, groups, windows, horizon):
     radii = {
         "station": fit_intervals(calibration),
         "spatial": fit_intervals(map_calibration),
+        "severe": {"station": fit_severe(calibration), "spatial": fit_severe(map_calibration)},
     }
     return pd.concat(test_results, ignore_index=True), radii
 
@@ -135,6 +141,17 @@ def score(rows):
         result[f"{prefix}_width"] = width.mean()
         result[f"{prefix}_interval_score"] = (width + 2 * miss / (1 - TARGET)).mean()
         result[f"{prefix}_high_coverage"] = covered[high_pollution].mean()
+    if "severe_upper" in matched:
+        flagged = matched.severe_risk
+        expanded = matched.actual.between(matched.cal_lower, matched.severe_upper)
+        result.update(
+            severe_high_coverage=expanded[high_pollution].mean(),
+            severe_high_recall=flagged[high_pollution].mean(),
+            severe_precision=high_pollution[flagged].mean(),
+            severe_flag_rate=flagged.mean(),
+            severe_extra_width=(matched.severe_upper - matched.cal_upper).mean(),
+            severe_expanded_coverage=expanded.mean(),
+        )
     result.update(
         mae=error.abs().mean(),
         rmse=np.sqrt((error ** 2).mean()),
@@ -213,6 +230,11 @@ def run(root, folds=5, calibration_days=28, test_days=7, test_start=None):
             "upper_quantile": UPPER_QUANTILE,
             "elevated_upper_quantile": ELEVATED_UPPER_QUANTILE,
             "risk_upper": RISK_UPPER,
+            "severe_threshold": HIGH_PM,
+            "severe_quantile": SEVERE_QUANTILE,
+            "min_severe": MIN_SEVERE,
+            "tail_quantile": TAIL_QUANTILE,
+            "local_km": LOCAL_KM,
             "min_group": MIN_GROUP,
             "target_coverage": TARGET,
             "folds": folds,

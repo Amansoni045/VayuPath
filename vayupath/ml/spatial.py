@@ -7,6 +7,7 @@ KM_PER_DEGREE = np.array([111.195 * np.cos(np.radians(ORIGIN[1])), 111.195])
 MAX_DISTANCE_KM = 20.0
 BLOCK_KM = 5.0
 K = 5
+LOCAL_KM = 10.0
 BOUNDS = ["lower", "estimate", "upper"]
 
 
@@ -40,7 +41,7 @@ def _neighbour_weights(sites, targets):
     has_match = exact_matches.any(axis=1)
     weights[has_match] = exact_matches[has_match]
     weights /= weights.sum(axis=1, keepdims=True)
-    return nearest, distances_km[:, 0], weights
+    return nearest, distances_km, weights
 
 
 def _regional_trend(sites, targets, median):
@@ -71,17 +72,18 @@ def interpolate(sites, forecasts, targets):
     sites = sites[valid]
     forecasts = forecasts[valid]
     if len(sites) == 0:
-        columns = BOUNDS + ["nearest_km", "nearest", "residual", "residual_lower", "residual_upper"]
+        columns = BOUNDS + ["nearest_km", "nearby_upper", "nearest", "residual", "residual_lower", "residual_upper"]
         return pd.DataFrame(np.nan, index=range(len(targets)), columns=columns)
     if (forecasts < 0).any() or (np.diff(forecasts, axis=1) < 0).any():
         raise ValueError("Expected nonnegative ordered forecast bounds")
 
-    nearest, nearest_km, weights = _neighbour_weights(sites, targets)
+    nearest, distances_km, weights = _neighbour_weights(sites, targets)
 
     def weighted_mean(values):
         return (weights * values[nearest]).sum(axis=1)
 
     lower, median, upper = forecasts.T
+    local_upper = np.where(distances_km <= LOCAL_KM, upper[nearest], np.nan)
     station_trend, target_trend = _regional_trend(sites, targets, median)
     residuals = median - station_trend
     residual = (target_trend + weighted_mean(residuals)).clip(median.min(), median.max())
@@ -90,7 +92,8 @@ def interpolate(sites, forecasts, targets):
         "lower": weighted_mean(lower),
         "estimate": weighted_mean(median),
         "upper": weighted_mean(upper),
-        "nearest_km": nearest_km,
+        "nearest_km": distances_km[:, 0],
+        "nearby_upper": np.fmax.reduce(local_upper, axis=1),
         "nearest": median[nearest[:, 0]],
         "residual": residual,
         "residual_lower": np.maximum(0, residual - weighted_mean(median - lower)),
