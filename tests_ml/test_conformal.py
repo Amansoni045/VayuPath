@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 
 from vayupath.ml.conformal import (
-    calibrated_interval, calibration_radius, fit_intervals, interval, interval_metrics,
+    CALIBRATION_METHOD, PREVIOUS_METHOD, calibrated_interval, calibration_radius,
+    fit_intervals, interval, interval_metrics,
 )
 
 
@@ -64,7 +65,9 @@ class ConformalTests(unittest.TestCase):
         profile = fit_intervals(calibration)
         targets = calibration.iloc[[0, 100, 200]]
         low, high = calibrated_interval(targets.drop(columns="actual"), profile)
-        np.testing.assert_allclose(high, [25, 35, 225])
+        np.testing.assert_allclose(high, [25, 35, 175])
+        previous = fit_intervals(calibration, PREVIOUS_METHOD)
+        np.testing.assert_allclose(calibrated_interval(targets, previous)[1], [25, 35, 225])
         self.assertTrue((low <= targets.estimate).all())
         changed = calibrated_interval(targets.assign(actual=999), profile)
         pd.testing.assert_series_equal(high, changed[1])
@@ -77,6 +80,27 @@ class ConformalTests(unittest.TestCase):
         low, high = calibrated_interval(target, profile)
         self.assertTrue((low <= target.estimate).all())
         self.assertTrue((high >= target.estimate).all())
-        self.assertEqual(fit_intervals(self.rows), {"fallback": 4})
+        self.assertEqual(fit_intervals(self.rows), {"method": CALIBRATION_METHOD, "fallback": 4})
         with self.assertRaises(ValueError):
             fit_intervals(rows.assign(nearest_km=-1))
+
+    def test_refined_intervals_dampen_extreme_spreads(self):
+        calibration = pd.concat([self.rows] * 25, ignore_index=True).assign(actual=25)
+        target = self.rows.assign(upper=55)
+        profile = fit_intervals(calibration)
+        previous = fit_intervals(calibration, PREVIOUS_METHOD)
+        _, upper = calibrated_interval(target, profile)
+        _, old_upper = calibrated_interval(target, previous)
+        np.testing.assert_allclose(upper, 35)
+        np.testing.assert_allclose(old_upper, 55)
+        _, legacy = calibrated_interval(target, {"factors": previous["factors"]})
+        pd.testing.assert_series_equal(legacy, old_upper)
+
+    def test_refined_lower_tail_catches_more_low_readings(self):
+        calibration = pd.concat([self.rows] * 25, ignore_index=True).assign(actual=15)
+        calibration.loc[:9, "actual"] = 5
+        low, _ = calibrated_interval(self.rows, fit_intervals(calibration))
+        previous = fit_intervals(calibration, PREVIOUS_METHOD)
+        old_low, _ = calibrated_interval(self.rows, previous)
+        np.testing.assert_allclose(low, 5)
+        np.testing.assert_allclose(old_low, 15)

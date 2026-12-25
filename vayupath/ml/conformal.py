@@ -77,7 +77,11 @@ def interval_metrics(frame):
 RISK_UPPER = 150.0
 MIN_GROUP = 100
 MIN_SPREAD = 10.0
-CALIBRATION_METHOD = "idw_grouped_v1"
+PREVIOUS_METHOD = "idw_grouped_v1"
+CALIBRATION_METHOD = "idw_grouped_v2"
+LOWER_QUANTILE = 0.92
+UPPER_QUANTILE = 0.92
+ELEVATED_UPPER_QUANTILE = 0.94
 
 
 def _groups(rows):
@@ -86,9 +90,13 @@ def _groups(rows):
     return risk, risk + "_" + band
 
 
-def _spreads(rows):
+def _spreads(rows, method):
     lower = (rows.estimate - rows.lower).clip(lower=MIN_SPREAD)
     upper = (rows.upper - rows.estimate).clip(lower=MIN_SPREAD)
+    if method == CALIBRATION_METHOD:
+        return np.sqrt(lower), np.sqrt(upper)
+    if method != PREVIOUS_METHOD:
+        raise ValueError("Unsupported calibration method")
     return lower, upper
 
 
@@ -97,24 +105,29 @@ def _factor(scores, probability):
     return max(0.0, float(np.partition(scores, rank - 1)[rank - 1]))
 
 
-def fit_intervals(calibration):
+def fit_intervals(calibration, method=CALIBRATION_METHOD):
     rows = _valid_rows(calibration)
     if len(rows) < MIN_GROUP:
-        return {"fallback": calibration_radius(rows)}
+        return {"method": method, "fallback": calibration_radius(rows)}
 
     risk, groups = _groups(rows)
     factors = {}
     for name, sample in [("all", rows), *rows.groupby(risk), *rows.groupby(groups)]:
         if len(sample) < MIN_GROUP:
             continue
-        lower, upper = _spreads(sample)
+        lower, upper = _spreads(sample, method)
         error = sample.actual - sample.estimate
-        upper_probability = 0.98 if name.startswith("elevated") else 0.95
+        elevated = name.startswith("elevated")
+        lower_probability = LOWER_QUANTILE
+        upper_probability = ELEVATED_UPPER_QUANTILE if elevated else UPPER_QUANTILE
+        if method == PREVIOUS_METHOD:
+            lower_probability = 0.85
+            upper_probability = 0.98 if elevated else 0.95
         factors[name] = [
-            _factor(-error / lower, 0.85),
+            _factor(-error / lower, lower_probability),
             _factor(error / upper, upper_probability),
         ]
-    return {"factors": factors}
+    return {"method": method, "factors": factors}
 
 
 def calibrated_interval(rows, profile):
@@ -126,5 +139,5 @@ def calibrated_interval(rows, profile):
     selected = [factors.get(group, factors.get(level, factors["all"]))
                 for level, group in zip(risk, groups)]
     low_factor, high_factor = np.asarray(selected).reshape(-1, 2).T
-    lower, upper = _spreads(rows)
+    lower, upper = _spreads(rows, profile.get("method", PREVIOUS_METHOD))
     return (rows.estimate - lower * low_factor).clip(lower=0), rows.estimate + upper * high_factor

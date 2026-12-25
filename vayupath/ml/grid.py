@@ -9,7 +9,7 @@ import pandas as pd
 
 from ..sources import NCR_BBOX
 from .conformal import (
-    CALIBRATION_METHOD, DISTANCE_SCALE_KM, MIN_GROUP, RISK_UPPER, TARGET,
+    CALIBRATION_METHOD, PREVIOUS_METHOD, DISTANCE_SCALE_KM, MIN_GROUP, RISK_UPPER, TARGET,
     calibrated_interval, interval,
 )
 from .features import HORIZONS, HOUR
@@ -64,7 +64,7 @@ def map_payload(issue, horizon, stations, radii):
     marker_fields = ["location_id", "city", "longitude", "latitude", *BOUNDS]
     return {
         "mode": "historical_replay",
-        "method": CALIBRATION_METHOD if grouped else "residual_v1",
+        "method": radii["spatial"].get("method", PREVIOUS_METHOD) if grouped else "residual_v1",
         "issue_utc": issue.isoformat(),
         "horizon_hours": horizon,
         "target_end_utc": (issue + horizon * HOUR).isoformat(),
@@ -100,10 +100,15 @@ def export(run_dir):
     }
     grouped = "method" in config
     if grouped:
-        expected.update(method=CALIBRATION_METHOD, risk_upper=RISK_UPPER, min_group=MIN_GROUP)
+        if config["method"] not in (PREVIOUS_METHOD, CALIBRATION_METHOD):
+            raise ValueError("Unknown grid calibration method")
+        expected.update(risk_upper=RISK_UPPER, min_group=MIN_GROUP)
     for horizon in HORIZONS:
         for kind in ("spatial", "station"):
-            if isinstance(radii[str(horizon)][kind], dict) != grouped:
+            profile = radii[str(horizon)][kind]
+            if isinstance(profile, dict) != grouped:
+                raise ValueError("Interval profile does not match the calibration run")
+            if grouped and profile.get("method", PREVIOUS_METHOD) != config["method"]:
                 raise ValueError("Interval profile does not match the calibration run")
     if any(config.get(key) != value for key, value in expected.items()):
         raise ValueError("Grid settings differ from the calibration run")

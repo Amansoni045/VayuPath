@@ -186,3 +186,19 @@ class SpatialTests(unittest.TestCase):
         self.assertEqual(cell[:3], [10, 2, 30])
         self.assertEqual(payload["stations"][0]["upper"], 20)
         self.assertIn(None, payload["cells"])
+
+    def test_interval_score_charges_for_width_and_misses(self):
+        from vayupath.ml.spatial_backtest import score
+
+        rows = pd.DataFrame({
+            "kind": "station", "nearest_km": 0, "actual": [10, 24],
+            "estimate": 15, "lower": 10, "upper": 20,
+            "old_lower": 10, "old_upper": 20,
+            "previous_lower": 10, "previous_upper": 20,
+            "cal_lower": 10, "cal_upper": 24,
+        })
+        metrics = score(rows)
+        self.assertAlmostEqual(metrics["previous_interval_score"], 30)
+        self.assertAlmostEqual(metrics["cal_interval_score"], 14)
+        self.assertEqual(metrics["previous_coverage"], 0.5)
+        self.assertEqual(metrics["cal_coverage"], 1)

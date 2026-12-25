@@ -10,7 +10,8 @@ import pandas as pd
 
 from .backtest import log_metrics, setup_tracking
 from .conformal import (
-    CALIBRATION_METHOD, DISTANCE_SCALE_KM, TARGET, RISK_UPPER, MIN_GROUP,
+    CALIBRATION_METHOD, PREVIOUS_METHOD, DISTANCE_SCALE_KM, TARGET, RISK_UPPER, MIN_GROUP,
+    LOWER_QUANTILE, UPPER_QUANTILE, ELEVATED_UPPER_QUANTILE,
     calibrated_interval, calibration_radius, fit_intervals, interval, interval_metrics,
 )
 from .evaluation import HIGH_PM
@@ -73,8 +74,11 @@ def apply_calibration(calibration, test, kind, fold):
         old_calibration = _residual_rows(calibration)
         old_test = _residual_rows(test)
     old_low, old_high = interval(old_test, calibration_radius(old_calibration))
+    previous = fit_intervals(calibration, PREVIOUS_METHOD)
+    previous_low, previous_high = calibrated_interval(test, previous)
     lower, upper = calibrated_interval(test, fit_intervals(calibration))
     return test.assign(kind=kind, fold=fold, cal_lower=lower, cal_upper=upper,
+                       previous_lower=previous_low, previous_upper=previous_high,
                        old_lower=old_low, old_upper=old_high)
 
 
@@ -122,11 +126,14 @@ def score(rows):
     matched = rows.dropna(subset=["actual", "estimate"])
     error = matched.estimate - matched.actual
     high_pollution = matched.actual >= HIGH_PM
-    for prefix in ("old", "cal"):
+    for prefix in ("old", "previous", "cal"):
         lower, upper = matched[f"{prefix}_lower"], matched[f"{prefix}_upper"]
         covered = matched.actual.between(lower, upper)
         result[f"{prefix}_coverage"] = covered.mean()
-        result[f"{prefix}_width"] = (upper - lower).mean()
+        width = upper - lower
+        miss = (lower - matched.actual).clip(lower=0) + (matched.actual - upper).clip(lower=0)
+        result[f"{prefix}_width"] = width.mean()
+        result[f"{prefix}_interval_score"] = (width + 2 * miss / (1 - TARGET)).mean()
         result[f"{prefix}_high_coverage"] = covered[high_pollution].mean()
     result.update(
         mae=error.abs().mean(),
@@ -201,6 +208,10 @@ def run(root, folds=5, calibration_days=28, test_days=7, test_start=None):
             "horizons": list(HORIZONS),
             "seed": SEED,
             "method": CALIBRATION_METHOD,
+            "previous_method": PREVIOUS_METHOD,
+            "lower_quantile": LOWER_QUANTILE,
+            "upper_quantile": UPPER_QUANTILE,
+            "elevated_upper_quantile": ELEVATED_UPPER_QUANTILE,
             "risk_upper": RISK_UPPER,
             "min_group": MIN_GROUP,
             "target_coverage": TARGET,
