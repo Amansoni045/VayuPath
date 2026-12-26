@@ -81,6 +81,36 @@ class OpenAQTests(unittest.TestCase):
         rows, report = clean_openaq(snapshot, "Delhi", one_second_later)
         self.assertEqual(rows, [])
         self.assertEqual(report["rejected"], {"stale": 1})
+        self.assertEqual(report["newest_measurement_utc"], (fetched_at - timedelta(hours=3)).isoformat())
+
+    @patch("vayupath.sources.fetch")
+    def test_empty_city_retries_state_and_keeps_only_requested_city(self, fetch):
+        now = datetime.now(IST)
+        row = {"station": "A", "city": "Noida", "pollutant_id": "PM2.5",
+               "avg_value": "45", "last_update": now.strftime("%d-%m-%Y %H:%M:%S")}
+        fetch.side_effect = [
+            {"total": 0, "records": []},
+            {"total": 2, "records": [dict(row, city="Greater Noida"), row]},
+        ]
+        source, _, raw, report, rows = collect_air(None, "Noida", None, "", "")
+        self.assertEqual(source, "cpcb")
+        self.assertEqual(raw, [row])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(report["city_attempt"]["received"], 0)
+        params = fetch.call_args.args[2]
+        self.assertEqual(params["filters[state]"], "Uttar Pradesh")
+        self.assertNotIn("filters[city]", params)
+
+    @patch("vayupath.collect.air_snapshot")
+    def test_state_retry_after_city_error_still_rejects_stale_data(self, snapshot):
+        old = datetime.now(IST) - timedelta(hours=4)
+        row = {"station": "A", "city": "Delhi", "pollutant_id": "PM2.5",
+               "avg_value": "45", "last_update": old.strftime("%d-%m-%Y %H:%M:%S")}
+        snapshot.side_effect = [RuntimeError(), [row]]
+        _, _, _, report, rows = collect_air(None, "Delhi", None, "", "")
+        self.assertEqual(rows, [])
+        self.assertEqual(report["rejected"], {"stale": 1})
+        self.assertEqual(report["city_attempt"]["error"], "RuntimeError")
 
     @patch("vayupath.collect.air_snapshot")
     @patch("vayupath.collect.openaq_snapshot")

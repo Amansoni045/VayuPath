@@ -69,9 +69,21 @@ def collect_air(session, city, stations, openaq_key, cpcb_key):
             return "openaq", fetched_at, raw, openaq_report, rows
 
     print(city, "switching to CPCB", openaq_report)
-    raw = air_snapshot(session, cpcb_key, city)
-    fetched_at = datetime.now(UTC)
-    rows, report = clean_air(raw, city, fetched_at, fresh_only=True)
+    try:
+        raw = air_snapshot(session, cpcb_key, city)
+        fetched_at = datetime.now(UTC)
+        rows, report = clean_air(raw, city, fetched_at, fresh_only=True)
+    except (RuntimeError, KeyError, TypeError, ValueError) as exc:
+        rows = []
+        report = {"error": type(exc).__name__}
+
+    if not rows:
+        city_report = report
+        print(city, "retrying CPCB by state", city_report)
+        raw = air_snapshot(session, cpcb_key, city, by_state=True)
+        fetched_at = datetime.now(UTC)
+        rows, report = clean_air(raw, city, fetched_at, fresh_only=True)
+        report["city_attempt"] = city_report
     report["openaq"] = openaq_report
     return "cpcb", fetched_at, raw, report, rows
 

@@ -18,6 +18,14 @@ CITIES = {
     "Gurugram": (28.46, 77.03),
     "Faridabad": (28.41, 77.32),
 }
+CPCB_STATES = {
+    "Delhi": "Delhi",
+    "Noida": "Uttar Pradesh",
+    "Greater Noida": "Uttar Pradesh",
+    "Ghaziabad": "Uttar Pradesh",
+    "Gurugram": "Haryana",
+    "Faridabad": "Haryana",
+}
 VARIABLES = {
     "temperature_2m": "°C",
     "relative_humidity_2m": "%",
@@ -45,13 +53,14 @@ def fetch(session, url, params):
         raise RuntimeError(f"Source request failed at {url} ({type(exc).__name__})") from None
 
 
-def air_snapshot(session, key, city):
+def air_snapshot(session, key, city, *, by_state=False):
+    region = {"filters[state]": CPCB_STATES[city]} if by_state else {"filters[city]": city}
     rows = []
     for _ in range(20):
         page = fetch(session, CPCB, {
             "api-key": key,
             "format": "json",
-            "filters[city]": city,
+            **region,
             "filters[pollutant_id]": "PM2.5",
             "limit": 100,
             "offset": len(rows),
@@ -61,6 +70,8 @@ def air_snapshot(session, key, city):
             raise ValueError("Unexpected CPCB records format")
         rows.extend(page_rows)
         if len(rows) >= int(page["total"]):
+            if by_state:
+                return [row for row in rows if isinstance(row, dict) and row.get("city") == city]
             return rows
         if not page_rows:
             break

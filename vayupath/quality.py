@@ -164,12 +164,15 @@ def _station_readings(item, city, rejected):
 
 def clean_openaq(snapshot, city, fetched_at):
     latest_by_location = {}
+    newest = None
     rejected = Counter()
     for item in snapshot:
         for measurement in _station_readings(item, city, rejected):
             if measurement.measured_at > fetched_at:
                 rejected["future"] += 1
                 continue
+            if newest is None or measurement.measured_at > newest:
+                newest = measurement.measured_at
             if fetched_at - measurement.measured_at > MAX_AGE:
                 rejected["stale"] += 1
                 continue
@@ -186,6 +189,7 @@ def clean_openaq(snapshot, city, fetched_at):
     ages = [int((fetched_at - row.measured_at).total_seconds() / 60) for row in rows]
     report = {
         "discovered": len(snapshot),
+        "newest_measurement_utc": newest.isoformat() if newest else None,
         "accepted": len(rows),
         "rejected": dict(rejected),
         "oldest_update_minutes": max(ages, default=None),
