@@ -91,3 +91,79 @@ test("missing anchors block interpolation and invalid intervals are rejected", (
   maps[0].cells[0][1] = 300
   assert.throws(() => hourlyForecast(maps, 0), /Invalid pollution/)
 })
+
+test("empty heap can be reused after removing its only entry", () => {
+  const queue = new MinQueue()
+  assert.equal(queue.pop(), undefined)
+  for (const node of [7, 9]) {
+    queue.push(node, 0)
+    assert.deepEqual(queue.pop(), { node, cost: 0 })
+    assert.equal(queue.pop(), undefined)
+  }
+})
+
+test("snapping includes exactly 500 metres but rejects 501 metres", () => {
+  const isolated = buildGraph({ nodes: [[0, 0]], roads: [] }, layout)
+  assert.equal(nearestNode(isolated, [0, 500 / 111195]), 0)
+  assert.equal(nearestNode(isolated, [0, 501 / 111195]), null)
+})
+
+test("invalid road times cannot enter the graph", () => {
+  for (const speed of [0, -1, NaN]) {
+    const road = [0, 1, 500, speed, "primary", nodes[0], []]
+    assert.throws(() => buildGraph({ nodes, roads: [road] }, layout), /Invalid road time/)
+  }
+})
+
+test("equal travel times still allow the lower exposure path", () => {
+  const direct = [0, 2, 1500, 30, "primary", nodes[0], []]
+  const tied = buildGraph({ nodes, roads: [direct, ...roads.slice(1)] }, layout)
+  const result = compareRoutes(tied, 0, 2, hourlyForecast(grids(), 0))
+  assert.equal(result.fastest.minutes, 3)
+  assert.equal(result.extraMinutes, 0)
+  assert.equal(result.alternative.exposure.estimate, 150)
+  assert.deepEqual(result.alternative.edges.map(edge => edge.to), [1, 2])
+})
+
+test("Dijkstra improves a tentative path and skips the stale entry", () => {
+  const network = buildGraph({
+    nodes: [...nodes, [77.011, 28]],
+    roads: [
+      [0, 2, 2000, 30, "primary", nodes[0], []],
+      ...roads.slice(1),
+      [2, 3, 1000, 30, "primary", nodes[2], []]
+    ]
+  }, layout)
+  const result = compareRoutes(network, 0, 3, hourlyForecast(grids(), 0))
+  assert.equal(result.fastest.minutes, 5)
+  assert.deepEqual(result.fastest.edges.map(edge => edge.to), [1, 2, 3])
+})
+
+test("reject invalid slider weights and departure offsets", () => {
+  const air = hourlyForecast(grids(), 0)
+  for (const weight of [-0.1, 1.1, NaN]) {
+    assert.throws(() => compareRoutes(graph, 0, 2, air, weight), /Invalid route preference/)
+  }
+  for (const offset of [-1, 0.5, 12]) {
+    assert.throws(() => hourlyForecast(grids(), offset), /departure offset/)
+  }
+})
+
+test("zero exposure is valid but cannot be a percentage denominator", () => {
+  const maps = grids()
+  maps[0].cells[0] = [0, 0, 0, 1]
+  const result = compareRoutes(graph, 0, 2, hourlyForecast(maps, 0))
+  assert.equal(result.fastest.exposure.estimate, 0)
+  assert.equal(result.alternative.exposure.estimate, 0)
+  assert.equal(result.savedPercent, null)
+})
+
+test("no departure recommendation when the entire route lacks forecasts", () => {
+  const maps = grids()
+  const route = compareRoutes(graph, 0, 2, hourlyForecast(maps, 0)).fastest
+  for (const grid of maps) grid.cells[0] = null
+  const { options, best } = departureOptions(route, maps)
+  assert.equal(best, null)
+  assert.equal(options.length, 12)
+  assert.ok(options.every(option => option.exposure === null))
+})
