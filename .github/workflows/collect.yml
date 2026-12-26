@@ -29,3 +29,58 @@ jobs:
           OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
           DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  forecast:
+    needs: collect
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-live.txt
+      - name: Install forecast dependencies
+        run: python -m pip install -r requirements-live.txt
+      - name: Test live inputs and routing
+        run: |
+          python -m unittest discover -s tests_ml -p test_live.py
+          node --test routing/test-routing.mjs
+      - name: Verify and unpack trained models and road graphs
+        run: |
+          curl -fsSL --retry 3 -o planner.tar.gz https://github.com/Amansoni045/VayuPath/releases/download/planner-assets-v1/planner-v1.tar.gz
+          echo "96d65b01443df7a7aba55ba3374914ce3bacec3f99684c9731b02cca5b2aa715  planner.tar.gz" | sha256sum -c -
+          tar -xzf planner.tar.gz
+      - name: Generate four forecast grids from Neon
+        run: python -m vayupath.ml.live
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Prepare public files
+        run: |
+          mkdir -p site/data
+          cp routing/{index.html,style.css,preview.mjs,forecast.mjs,graph.mjs,queue.mjs,routes.mjs} site/
+          cp routing/data/{walk,drive,forecasts,live}.json.gz site/data/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+          retention-days: 1
+
+  deploy:
+    needs: forecast
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

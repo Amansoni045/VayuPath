@@ -2,7 +2,7 @@
 
 Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2.5? Would leaving later help more? VayuPath aims to compare those choices using air-quality forecasts, travel time and uncertainty. The planned exposure index is an estimate, not a medical dose.
 
-The hourly collector stores pollution and weather snapshots. Offline experiments use a separate historical dataset to forecast station readings and estimate PM2.5 between monitors. A browser prototype uses these forecasts to compare routes and departure times.
+The hourly collector stores pollution and weather snapshots. Offline experiments use a separate historical dataset to forecast station readings and estimate PM2.5 between monitors. The [Delhi planner](https://amansoni045.github.io/VayuPath/) compares departure times and routes and flags possible severe episodes.
 
 ## Delhi NCR forecast preview
 
@@ -13,6 +13,10 @@ The hourly collector stores pollution and weather snapshots. Offline experiments
 The 3-hour forecast peaked near Punjabi Bagh at **239 µg/m³**, with a prediction interval of **141–409 µg/m³**. [Compare interval widths](docs/figures/uncertainty.png) or [review the held-out station results](docs/03-spatial.md). The wide range matters when comparing routes.
 
 [Seasonal patterns](docs/figures/monthly.png) · [Station correlations](docs/figures/distance.png) · [Figure sources and dates](docs/figures/README.md)
+
+## Cloud forecasts
+
+After successful collection on main, GitHub Actions downloads the [versioned planner assets](https://github.com/Amansoni045/VayuPath/releases/tag/planner-assets-v1), verifies the archive, reads Neon and runs 12 trained LightGBM models. GitHub Pages serves the planner, roads and four forecast horizons. A failed job leaves the previous deployment intact. The browser labels historical replay when the forecast expires. See [input limitations](docs/04-routing.md#model-limitations) before interpreting any estimate.
 
 ## Week 0 · Hourly collector
 

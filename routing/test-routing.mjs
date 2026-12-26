@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { cellIndex, departureOptions, hourlyForecast } from "./forecast.mjs"
+import { cellIndex, departureOptions, hourlyForecast, forecastAge, pollutionAlert, liveReady } from "./forecast.mjs"
 import { buildGraph, nearestNode } from "./graph.mjs"
 import { MinQueue } from "./queue.mjs"
 import { compareRoutes } from "./routes.mjs"
@@ -166,4 +166,87 @@ test("no departure recommendation when the entire route lacks forecasts", () => 
   assert.equal(best, null)
   assert.equal(options.length, 12)
   assert.ok(options.every(option => option.exposure === null))
+})
+
+test("delay stays within the selected window on the fixed path", () => {
+  const path = { edges: [{ cell: 1, minutes: 3 }] }
+  for (const minutes of [30, 60, 120]) {
+    const { options, best, savedPercent } = departureOptions(path, grids(), 0, minutes)
+    assert.equal(options.length, minutes / 30 + 1)
+    assert.equal(best.delay, minutes)
+    assert.equal(savedPercent, minutes / 3)
+    assert.equal(options[1].exposure.estimate, 135)
+    assert.equal(options[1].interpolated, true)
+  }
+})
+
+test("midnight and half-hour starts use the preferred time as baseline", () => {
+  const path = { edges: [{ cell: 1, minutes: 3 }] }
+  const plan = departureOptions(path, grids(), 90, 120)
+  assert.equal(plan.options[0].exposure.estimate, 105)
+  assert.equal(plan.best.delay, 30)
+  assert.equal(plan.best.departure.toISOString(), "2026-11-21T19:30:00.000Z")
+  assert.equal(plan.savedPercent, 100 * 15 / 105)
+})
+
+test("equal estimates keep the earliest time and stop at the replay boundary", () => {
+  const path = { edges: [{ cell: 0, minutes: 1 }] }
+  const plan = departureOptions(path, grids(), 660, 120)
+  assert.equal(plan.best.delay, 0)
+  assert.equal(plan.savedPercent, 0)
+  assert.equal(plan.options.length, 2)
+})
+
+test("missing baseline prevents a savings claim even if a later estimate exists", () => {
+  const maps = grids()
+  maps[0].cells[1] = null
+  const plan = departureOptions({ edges: [{ cell: 1, minutes: 1 }] }, maps, 0, 120)
+  assert.equal(plan.options.at(-1).exposure.estimate, 30)
+  assert.equal(plan.best, null)
+  assert.equal(plan.savedPercent, null)
+})
+
+test("forecast age uses elapsed time and rejects invalid or future timestamps", () => {
+  const issue = "2026-11-21T17:30:00Z"
+  const start = Date.parse(issue)
+  assert.equal(forecastAge(issue, start + 30 * 60000), "30 min old")
+  assert.equal(forecastAge(issue, start + 3600000), "1 h old")
+  assert.equal(forecastAge(issue, start + 86400000), "1 day old")
+  assert.equal(forecastAge(issue, start - 1), "Unknown forecast age")
+  assert.equal(forecastAge("invalid", start), "Unknown forecast age")
+})
+
+test("a severe segment triggers an alert even on a short trip", () => {
+  const maps = grids()
+  maps[0].cells[0] = [250, 180, 310]
+  const path = { edges: [{ cell: 0, minutes: 0.1 }, { cell: 1, minutes: 1 }] }
+  const { options } = departureOptions(path, maps, 0, 30)
+  assert.match(options[0].alert, /^Severe PM₂.₅ forecast/)
+  assert.match(options[1].alert, /^Possible/)
+})
+
+test("scenario upper and cumulative exposure alone do not trigger alerts", () => {
+  const forecast = hourlyForecast(grids(), 0)
+  const path = { edges: [{ cell: 1, minutes: 60 }] }
+  assert.equal(pollutionAlert(path, forecast), "")
+  path.edges.push({ cell: 0, minutes: 1 })
+  assert.match(pollutionAlert(path, forecast), /^Possible/)
+  forecast.cells[0] = null
+  assert.match(pollutionAlert(path, forecast), /Incomplete/)
+})
+
+test("live mode requires four fresh, consistent grids and unexpired inputs", () => {
+  const maps = grids()
+  const now = Date.parse(maps[0].issue_utc)
+  for (const grid of maps) {
+    grid.mode = "live"
+    grid.grid = layout
+    grid.expires_utc = new Date(now + 7200000).toISOString()
+  }
+  assert.equal(liveReady(maps, now), true)
+  assert.equal(liveReady(maps, now - 1), false)
+  assert.equal(liveReady(maps, now + 3600000), false)
+  assert.equal(liveReady(maps.slice(1), now), false)
+  maps[2].expires_utc = new Date(now).toISOString()
+  assert.equal(liveReady(maps, now), false)
 })

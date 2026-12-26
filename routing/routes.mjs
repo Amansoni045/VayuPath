@@ -32,13 +32,17 @@ export function shortestPath(graph, start, end, edgeCost) {
   return { edges: edges.reverse(), minutes }
 }
 
-export function compareRoutes(graph, start, end, forecast, preference = 1) {
+export function fastestRoute(graph, start, end) {
   if (!graph.nodes[start] || !graph.nodes[end]) throw new Error("No road within 500 m")
   if (start === end) throw new Error("Choose two different road nodes")
-  if (!(preference >= 0 && preference <= 1)) throw new Error("Invalid route preference")
   const fastest = shortestPath(graph, start, end, edge => edge.minutes)
   if (!fastest) throw new Error("No connected route in this direction")
-  fastest.exposure = exposure(fastest, forecast)
+  return fastest
+}
+
+export function compareRoutes(graph, start, end, forecast, preference = 1, path = fastestRoute(graph, start, end)) {
+  if (!(preference >= 0 && preference <= 1)) throw new Error("Invalid route preference")
+  const fastest = { ...path, exposure: exposure(path, forecast) }
 
   const alternative = preference === 0 ? fastest : shortestPath(graph, start, end, edge => {
     const air = forecast.cells[edge.cell]

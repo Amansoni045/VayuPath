@@ -23,6 +23,14 @@ export function hourlyForecast(grids, offset) {
   if (!Number.isInteger(offset) || offset < 0 || offset >= 12) {
     throw new Error("Expected a departure offset from 0 to 11 hours")
   }
+  return forecastAt(grids, offset * 60)
+}
+
+export function forecastAt(grids, minutes) {
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes >= 720) {
+    throw new Error("Departure outside the 12-hour forecast window")
+  }
+  const offset = minutes / 60
   // A +1h grid describes the hour starting at forecast issue time.
   const hour = offset + 1
   const right = grids.find(grid => grid.horizon_hours >= hour)
@@ -40,7 +48,37 @@ export function hourlyForecast(grids, offset) {
     return result
   })
   const departure = new Date(Date.parse(left.issue_utc) + offset * 3600000)
-  return { departure, interpolated, cells }
+  const threshold = left.severe?.threshold ?? 250
+  return { departure, interpolated, cells, threshold }
+}
+
+export function forecastAge(issue, now = Date.now()) {
+  const minutes = Math.floor((now - Date.parse(issue)) / 60000)
+  if (!Number.isFinite(minutes) || minutes < 0) return "Unknown forecast age"
+  if (minutes < 60) return minutes + " min old"
+  if (minutes < 1440) return Math.floor(minutes / 60) + " h old"
+  const days = Math.floor(minutes / 1440)
+  return days + (days === 1 ? " day old" : " days old")
+}
+
+export function pollutionAlert(route, forecast) {
+  let peak = 0
+  let upper = 0
+  let missing = false
+  for (const edge of route.edges) {
+    const air = forecast.cells[edge.cell]
+    if (!air) {
+      missing = true
+      continue
+    }
+    peak = Math.max(peak, air.estimate)
+    upper = Math.max(upper, air.upper)
+  }
+  const threshold = forecast.threshold
+  if (peak >= threshold) return "Severe PM₂.₅ forecast · Peak " + Math.round(peak) + " µg/m³"
+  if (upper >= threshold) return "Possible severe PM₂.₅ · Forecast range reaches " + threshold + " µg/m³"
+  if (missing) return "Incomplete pollution coverage"
+  return ""
 }
 
 export function exposure(route, forecast) {
@@ -53,14 +91,40 @@ export function exposure(route, forecast) {
   return total
 }
 
-export function departureOptions(route, grids) {
-  const options = []
-  for (let offset = 0; offset < 12; offset++) {
-    const forecast = hourlyForecast(grids, offset)
-    const { departure, interpolated } = forecast
-    options.push({ departure, interpolated, exposure: exposure(route, forecast) })
+export function departureOptions(route, grids, startMinutes = 0, flexibility = "all") {
+  if (![30, 60, 120, "all"].includes(flexibility)) {
+    throw new Error("Invalid departure window")
   }
-  const available = options.filter(option => option.exposure)
-  const best = available.sort((a, b) => a.exposure.estimate - b.exposure.estimate)[0]
-  return { options, best: best ?? null }
+  const step = flexibility === "all" ? 60 : 30
+  const limit = flexibility === "all" ? 660 : flexibility
+  const options = []
+  for (let delay = 0; delay <= limit; delay += step) {
+    const minutes = startMinutes + delay
+    if (minutes >= 720) break
+    const forecast = forecastAt(grids, minutes)
+    const { departure, interpolated } = forecast
+    const alert = pollutionAlert(route, forecast)
+    options.push({ departure, interpolated, delay, alert, exposure: exposure(route, forecast) })
+  }
+
+  const baseline = options[0]?.exposure
+  let best = baseline ? options[0] : null
+  for (const option of options) {
+    if (best && option.exposure && option.exposure.estimate < best.exposure.estimate) {
+      best = option
+    }
+  }
+  const savedPercent = baseline?.estimate > 0
+    ? 100 * (baseline.estimate - best.exposure.estimate) / baseline.estimate : null
+  return { options, best, savedPercent }
+}
+
+export function liveReady(grids, now = Date.now()) {
+  const issue = Date.parse(grids?.[0]?.issue_utc)
+  if (!Array.isArray(grids) || grids.length !== 4 || !(issue <= now && now - issue < 3600000)) return false
+  return grids.every((grid, i) =>
+    grid.mode === "live" && grid.horizon_hours === [1, 3, 6, 24][i] &&
+    Date.parse(grid.issue_utc) === issue && Date.parse(grid.expires_utc) > now &&
+    grid.cells?.length === grid.grid.width * grid.grid.height
+  )
 }

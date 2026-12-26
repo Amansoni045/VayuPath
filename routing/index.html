@@ -2,19 +2,24 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VayuPath · Route comparison</title>
+<title>VayuPath · Departure planner</title>
 <link rel="stylesheet" href="style.css">
 <main>
-  <header>VAYUPATH &nbsp; / &nbsp; HISTORICAL REPLAY</header>
-  <h1>Compare routes in Delhi</h1>
+  <header>VAYUPATH &nbsp; / &nbsp; <span id="source">FORECAST PLANNER</span></header>
+  <h1>When should you leave?</h1>
   <section id="setup" hidden>
-    <p>Route comparison needs a local server to load the road and forecast files.</p>
+    <p>The departure planner needs a local server to load the road and forecast files.</p>
     <p><a href="http://127.0.0.1:8000/">Open the route planner</a></p>
     <p>If the server is offline, run this from the VayuPath folder and keep the terminal open.</p>
     <code>.venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory routing</code>
   </section>
   <div id="planner" hidden>
-  <p id="issue"></p>
+  <div class="freshness">
+    <strong id="age"></strong>
+    <span id="issue"></span>
+    <span id="inputs"></span>
+    <a id="switch" href="?replay">Open historical replay</a>
+  </div>
   <div class="controls">
     <label>Mode
       <select id="mode"><option value="walk">Walk</option><option value="drive">Drive</option></select>
@@ -27,31 +32,54 @@
         <option disabled>Custom points</option>
       </select>
     </label>
-    <label>Leave at (IST)<select id="hour"></select></label>
-    <label>Time ↔ Lower exposure
-      <input type="range" id="preference" min="0" max="100" step="5" value="100">
+    <label>Preferred time (IST)<select id="hour"></select></label>
+    <label>Leave up to
+      <select id="flex">
+        <option value="30">30 min later</option>
+        <option value="60" selected>60 min later</option>
+        <option value="120">120 min later</option>
+        <option value="all">End of forecast</option>
+      </select>
     </label>
   </div>
   <p id="status" role="status">Loading local data…</p>
+  <div id="alert" role="status"></div>
+  <section class="plan layout">
+    <div aria-live="polite">
+      <strong>LOWEST ESTIMATED EXPOSURE · FASTEST PATH</strong>
+      <h2 id="best"></h2>
+      <p id="saving"></p>
+      <p id="confidence"></p>
+    </div>
+    <div>
+      <strong>DEPARTURE (IST) · EXPOSURE INDEX</strong>
+      <div id="hours" aria-live="polite"></div>
+      <small>* Interpolated estimate. Waiting exposure excluded.</small>
+    </div>
+  </section>
+  <h2 id="compare">Compare routes</h2>
   <div class="layout">
+    <section>
+      <label>Faster ↔ Lower exposure
+        <input type="range" id="preference" min="0" max="100" step="5" value="100">
+      </label>
+      <p id="difference"></p>
+      <div id="results" aria-live="polite"></div>
+    </section>
     <section>
       <canvas id="map" width="900" height="900" aria-label="Road network and selected routes"></canvas>
       <small>Pick two points for a custom trip. North is up. Roads ©
         <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small>
     </section>
-    <section>
-      <div id="results" aria-live="polite"></div>
-      <h2>Departure options</h2>
-      <p id="best"></p>
-      <div id="hours"></div>
-    </section>
   </div>
   <footer>
-    Exposure index = estimated outdoor PM₂.₅ × minutes (µg·min/m³).
+    Alerts use peak PM₂.₅ along the route and the project threshold of 250 µg/m³.
+    “Possible” means the upper forecast bound reaches the threshold. These experimental estimates are not official AQI alerts.
+    <br>Exposure index = estimated outdoor PM₂.₅ × minutes (µg·min/m³).
     Ranges sum segment bounds and have no validated trip-level coverage.
     The separate severe scenario is experimental. Travel speeds are assumptions.
     <br>* Interpolated hours are exploratory, especially across the 6–24 h forecast gap.
-    Times refer to the trip’s departure hour. Historical research demo only.
+    Times refer to the trip’s departure hour. Research demo only.
   </footer>
   </div>
 </main>

@@ -19,9 +19,18 @@
 2. The browser loads the chosen network. Each road stores its start, end, length in metres, assumed speed in km/h, road class, midpoint and intermediate bends. Walking uses 4.8 km/h. Driving speeds vary by road class. These are estimates without traffic or turn delays. Node snapping searches nearby coordinate buckets up to 500 m. Trips exclude the walk from a selected point to its snapped node.
 3. Convert the road midpoint to a grid index. The first Dijkstra search minimizes minutes. The second uses `minutes × ((1 − p) + p × PM2.5 / 100)`. The slider sets p from 0 to 1. At 1 the result minimizes estimated cumulative exposure on supported roads. The 100 is a scaling choice for intermediate preferences. The slider does not enforce a hard detour limit.
 4. In a synthetic example, two minutes at 200 gives an index of 400. Three minutes at 50 gives 150. The extra minute reduces this example's index by 62.5%. The two paths can also coincide. Missing cells exclude a road from pollution-based search. The fastest route still uses all roads, and a missing estimate suppresses the percentage comparison.
-5. Keep the chosen path fixed and score 12 hourly departures from the forecast issue time. A grid ending at midnight covers 23:00–00:00. Only offsets 0, 2 and 5 use direct forecasts. The other nine use linear interpolation between adjacent forecast horizons. The long 6–24 h gap can hide spikes. An asterisk identifies these exploratory values. Missing endpoints block interpolation.
+5. Pick a preferred departure and allow 30, 60 or 120 minutes of delay. Score the fastest path every 30 minutes, including the preferred time. The full replay option samples hourly from the selected start. Stop at the 12-hour boundary. Ties favour leaving earlier. A missing baseline prevents a recommendation. Overlapping exposure ranges flag uncertainty, without assigning a probability to the savings.
+6. Compare routes at the recommended time. Changing the slider affects only the route comparison. The timing percentage compares against the preferred departure on the fastest path. The routing percentage compares against the fastest path at the selected time. Waiting exposure is excluded.
+
+A grid ending at midnight covers 23:00–00:00. Only offsets 0, 2 and 5 use direct forecasts. The other nine use linear interpolation between adjacent forecast horizons. The long 6–24 h gap can hide spikes. An asterisk identifies these exploratory values. Missing endpoints block interpolation.
 
 The prototype applies the departure-hour field throughout the trip. It can miss spatial variation along long roads and changes during longer trips. The summed lower and upper values are scenarios with no validated route-level coverage. The severe upper bound is separate. Compare trips within one mode. No breathing rate, cabin filtration or medical dose is assumed. The demo is unsuitable for turn-by-turn navigation.
+
+## Replay alerts and freshness
+
+The issue time and age refer to the forecast file. They do not measure collector uptime or the age of station readings. The browser updates the age every minute. All alerts are in-app replay examples.
+
+For each departure, check each road segment on the fastest path. At the recommended time also check the alternative route. A peak PM₂.₅ estimate of at least 250 µg/m³ triggers the project's severe warning. If only the standard upper bound reaches that threshold, show “possible”. The separate experimental scenario and the cumulative exposure index do not trigger alerts. Missing cells prevent complete assessment. This is not a regulatory AQI classification.
 
 ## Historical evaluation
 
@@ -97,7 +106,7 @@ python -m vayupath.roads data/history_12m/experiments/RUN_ID/grid
 python -m http.server 8000 --bind 127.0.0.1 --directory routing
 ```
 
-Open [the local preview](http://127.0.0.1:8000) in a browser supporting gzip DecompressionStream. Use `--grids-only` to refresh forecasts without downloading roads again. Before reporting results, verify all three sample trips in both modes, inspect snapped points and measure compressed size, device memory and search latency on a phone. The timer covers the searches and exposure sums only.
+Open [the local preview](http://127.0.0.1:8000) in a browser supporting gzip DecompressionStream. Use `--grids-only` to refresh forecasts without downloading roads again. Before reporting results, verify all three sample trips in both modes, inspect snapped points and measure compressed size, device memory and search latency on a phone.
 
 ## Land-use pilot
 
@@ -144,3 +153,26 @@ Use the same 980 paths per mode. Start at 07:00, 08:00, 17:00 or 18:00 IST and a
 | Monsoon | Evening | 1.48 / 1.45 | 2.96 / 2.90 | 2.99 / 2.92 |
 
 With fixed travel times and a single departure-hour pollution field throughout the trip, half-hour interpolation yields exactly half the 60-minute savings at 30 minutes. These are same-forecast comparisons excluding waiting exposure. Actual conditions and traffic can change during the trip.
+
+## Local forecasts from Neon
+
+Keep the hourly collector running. Use the existing road files, historical replay, 12-month hourly CSV and archived weather cache. Install `requirements-ml.txt` and put `DATABASE_URL` in the project-root `.env`. Run these from the repository root.
+
+```sh
+.venv/bin/python -m vayupath.ml.live_model
+.venv/bin/python -m vayupath.ml.live --watch
+```
+
+Train once. The watcher reads Neon in a read-only transaction every ten minutes and replaces `routing/data/live.json.gz` only after all four horizons succeed. Omit `--watch` for one update. In another terminal, serve only the public folder.
+
+```sh
+.venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory routing
+```
+
+Open [the planner](http://127.0.0.1:8000/) or [the historical replay](http://127.0.0.1:8000/?replay). The browser checks once a minute. After one hour without a new forecast or three hours since the oldest input, the planner labels and shows the replay. The local forecast process needs the computer on. The cloud collector runs independently.
+
+### Model limitations
+
+The live model uses the same LightGBM quantiles and IDW as the research pipeline with fewer inputs because Neon lacks continuous hourly lags. It trains on the historical hourly series with a one-hour lag and hides that lag every fifth hour to simulate outages. Live OpenAQ latest measurements and current weather forecasts can differ from those hourly values and archived forecast vintages. CPCB fallback supplies monitor coordinates only. The app labels weather-based predictions when no fresh OpenAQ measurements are available.
+
+Live ranges interpolate the model's 10th and 90th percentiles. Live coverage, alert accuracy and estimated savings have not been validated. The historical conformal calibration and severe scenario apply only to replay.

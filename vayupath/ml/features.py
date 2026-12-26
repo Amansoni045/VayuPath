@@ -110,6 +110,10 @@ def weather_features(examples, weather, horizon):
     if result.isna().all().all():
         raise ValueError("No matching weather for this horizon")
 
+    return wind_components(result)
+
+
+def wind_components(result):
     angle = np.radians(result.pop("wind_direction_10m"))
     speed = result["wind_speed_10m"]
     result["wind_east"] = -speed * np.sin(angle)
