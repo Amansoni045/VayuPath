@@ -4,6 +4,16 @@ Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2
 
 The hourly collector stores pollution and weather snapshots. Offline experiments use a separate historical dataset to forecast station readings and estimate PM2.5 between monitors. Routing and departure recommendations are still planned.
 
+## Delhi NCR forecast preview
+
+![Four PM2.5 forecasts for 22 November 2026. The highest grid estimates are near Punjabi Bagh and DTU.](docs/figures/pm25.png)
+
+**Historical replay · 21 November 2026, 23:00 IST.** Using forecasts from 53 stations, VayuPath estimated PM2.5 at 5,861 of 7,392 grid points spaced about 1 km apart. The 1,531 hatched points are over 20 km from a reporting station. Blank areas have no estimate.
+
+The 3-hour forecast peaked near Punjabi Bagh at **239 µg/m³**, with a prediction interval of **141–409 µg/m³**. [Compare interval widths](docs/figures/uncertainty.png) or [review the held-out station results](docs/03-spatial.md). The wide range matters when comparing routes.
+
+[Seasonal patterns](docs/figures/monthly.png) · [Station correlations](docs/figures/distance.png) · [Figure sources and dates](docs/figures/README.md)
+
 ## Week 0 · Hourly collector
 
 GitHub Actions requests collection at :17 and :41 UTC (:47 and :11 IST). Each run checks the actual UTC hour and fetches only missing city batches. Both triggers can be delayed or skipped.
@@ -75,7 +85,7 @@ The [spatial walkthrough](docs/03-spatial.md) explains how to hide entire groups
 
 ## Next steps
 
-1. Verify the refactored code against the offline tests and backtests. Check coverage and error by distance before using grids for routing.
+1. Investigate missed pollution spikes and validate interval coverage across additional weeks before using grids for routing.
 2. Publish static forecast grids and compare faster and lower-exposure routes in the browser. Comparing departures over 12 hours will require additional forecasts or validated interpolation.
 3. Build the Next.js and MapLibre interface, monitor live errors and publish a model card and user testing results.
 
