@@ -23,7 +23,69 @@
 
 The prototype applies the departure-hour field throughout the trip. It can miss spatial variation along long roads and changes during longer trips. The summed lower and upper values are scenarios with no validated route-level coverage. The severe upper bound is separate. Compare trips within one mode. No breathing rate, cabin filtration or medical dose is assumed. The demo is unsuitable for turn-by-turn navigation.
 
-## Later practical session
+## Historical evaluation
+
+These results summarise completed offline experiments. The one-off scripts and raw outputs are no longer part of the project.
+
+The browser search agreed with NetworkX on optimal cost or unreachability for 5,000 cases across 100 synthetic directed graphs and five slider settings.
+
+### Central Delhi trip sample
+
+Seed 42 samples 1,000 distinct ordered pairs of coordinates shared by both networks. Each pair gets the same three departures in each mode, using direct +1 h, +3 h and +6 h forecasts. The slider is set to 100. For each departure, compare the lowest estimated exposure path against the fastest path within that mode. Average the individual percentage reductions and extra minutes, including zero savings. If either mode lacks a valid comparison, exclude that pair and departure from both averages.
+
+These trips sample road nodes uniformly. They do not represent actual travel demand. Forecasts stay fixed at departure values even on long trips, and road speeds are assumed.
+
+### Historical replay, 21–22 November 2026
+
+The 23:00 IST snapshot supplied departures at 23:00, 01:00 and 04:00. The graphs shared 13,257 coordinates. Driving was unreachable for 20 of the 1,000 pairs, leaving 980 pairs and 2,940 comparisons per mode.
+
+| Mode | Mean estimated reduction | Median reduction | Mean extra time | Cases saving at least 5% |
+|---|---:|---:|---:|---:|
+| Walk | 1.36% | 0.26% | 1.18 min | 213 (7.24%) |
+| Drive | 1.14% | 0.00% | 0.27 min | 228 (7.76%) |
+
+The fastest walk averaged 90.4 minutes. In 2,100 of the 2,940 walking cases it exceeded one hour, so the fixed departure forecast is a significant limitation.
+
+### Why the estimated savings are small
+
+The following checks used the same 2,940 paired departures per mode.
+
+| Diagnostic | Walk | Drive |
+|---|---:|---:|
+| Mean reduction in time-weighted PM₂.₅ concentration | 2.44% | 2.34% |
+| Mean travel time increase | 1.18% | 1.33% |
+| Junctions with identical outgoing estimates, 1 km | 89.49% | 89.50% |
+| Junctions with identical outgoing estimates, 250 m | 63.95% | 62.75% |
+| Exposure savings on original routes, scored hourly at 1 km | 1.34% | 1.14% |
+| Exposure savings on original routes, scored at 250 m | 0.78% | 0.98% |
+| Exposure savings after selecting routes at 250 m | 1.16% | 1.12% |
+
+The junction check covers nodes with at least two distinct outgoing destinations, averaged over the three departures. Roads inherit their midpoint's forecast. Road class affects speed, but there is no local traffic pollution term. The finer grid uses the same 53 station forecasts and five-neighbour IDW. The last two rows use the same 250 m field to isolate the effect of changing routes. Only roadside observations could establish whether the extra detail improves accuracy.
+
+The hourly check holds both original paths fixed and splits road time at hour boundaries. It interpolates between available forecast horizons, including the long +6 h to +24 h gap. In 22 walking cases the previously preferred path scored worse than the fastest path. All drives finished within the first forecast hour. These are separate sensitivity checks on one historical issue. The browser still uses the original 1 km departure-hour field.
+
+## Seasonal route comparison
+
+The seasonal replay used these settings.
+
+- Use the same 980 origin–destination pairs across all months. Each issue has three departures at 23:00, 01:00 and 04:00 IST, matching the direct +1 h, +3 h and +6 h forecasts. Keep the forecast fixed throughout each trip for consistency with the original comparison.
+- Sample 12 nights per season in 2026. Winter covers January–February, summer March–May and monsoon June–September. Space the choices evenly through eligible nights within each month. Exclude month-end issues so all departures fall in the same local month. Require available lag inputs from at least 35 stations overall and three in the road network's bounding box.
+- Fit the full median LightGBM model each month for each of the three horizons, using only labels ready before the monthly test window. The earlier station accuracy reports required a recorded target. Here a station can contribute a forecast even if its future observation is missing. This matters especially at 23:00, when the winter sample lacks corresponding +1 h observations for verification.
+- Use the same 1 km grid, five-neighbour IDW and road speeds as the original comparison. Cache the fastest path within each batch. Run the project's Dijkstra again for each pollution field to minimise estimated exposure. Include unchanged routes in every mean.
+
+### Seasonal results for 2026
+
+Each season and mode has 35,280 comparisons (980 pairs × 12 nights × 3 departures). The same locations recur across dates. Each percentage compares estimated exposure against the fastest route for that trip.
+
+| Season | Walking reduction | Extra walking time | Driving reduction | Extra driving time |
+|---|---:|---:|---:|---:|
+| Winter | 0.55% | 30.4 s | 0.31% | 4.3 s |
+| Summer | 0.48% | 28.9 s | 0.29% | 3.7 s |
+| Monsoon | 0.43% | 25.2 s | 0.28% | 4.1 s |
+
+Excluding 23:00 lowered estimated savings in every group but preserved the ordering. Winter, summer and monsoon averaged 0.46%, 0.40% and 0.35% on foot, and 0.25%, 0.24% and 0.23% by car. Nightly ranges overlap across seasons. These are model estimates for the sampled nights with fixed travel speeds, so the differences alone cannot establish a seasonal effect or predict daytime commute savings.
+
+## Local preview
 
 Use the project virtual environment and Node.js with the built-in test runner. The graph build downloads public road data. Replace RUN_ID with a completed Week 3 run containing the four exported grids.
 
@@ -35,4 +97,50 @@ python -m vayupath.roads data/history_12m/experiments/RUN_ID/grid
 python -m http.server 8000 --bind 127.0.0.1 --directory routing
 ```
 
-Open [the local preview](http://127.0.0.1:8000) in a browser supporting gzip DecompressionStream. Use `--grids-only` to refresh forecasts without downloading roads again. Before reporting results, verify both sample trips in both modes, inspect snapped points and measure compressed size, device memory and search latency on a phone. The timer covers the searches and exposure sums only.
+Open [the local preview](http://127.0.0.1:8000) in a browser supporting gzip DecompressionStream. Use `--grids-only` to refresh forecasts without downloading roads again. Before reporting results, verify all three sample trips in both modes, inspect snapped points and measure compressed size, device memory and search latency on a phone. The timer covers the searches and exposure sums only.
+
+## Land-use pilot
+
+The pilot used the January 2026 [Northern Zone](https://download.geofabrik.de/asia/india/northern-zone/) and [Central Zone](https://download.geofabrik.de/asia/india/central-zone/) extracts from Geofabrik. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
+
+Within 500 m of each station and road midpoint (road locations rounded to 100 m), measure motor-road length per km², the share of road length classified as motorway through secondary, and mapped industrial and green area fractions. Union polygons within each class to avoid double counting. Green includes mapped parks and gardens and is a proxy for vegetation. Imported polygons are repaired before clipping. These features do not measure traffic or emissions directly.
+
+For each spatial fold, fit Ridge on donor stations only. The target is each station's typical log PM₂.₅ deviation from the simultaneous donor median over 28 prior days, respecting the label availability delay. Multiply the existing IDW prediction by the exponential of the local fitted score minus the weighted donor score. This is an experimental point correction. Intervals have not been recalibrated.
+
+Across six weekly holdouts, 55 sites and 136,947 matched predictions, MAE in µg/m³ was 38.999 for IDW, 38.902 for road density, 39.004 for major road share, 39.189 for industrial share, 39.071 for green share and 39.186 for all four. Density improved five of six weeks. These are exploratory comparisons on reused validation windows.
+
+The route pilot sampled every fifth matched pair (196 pairs, three departures, two modes) from 21–22 November. Estimated walk/drive savings were 1.302%/1.365% for IDW, 1.302%/1.364% for density and 1.297%/1.264% for all four. Scoring both paths on the density field, reoptimising improved savings by less than 0.001 percentage points in each mode. Retain IDW pending independent roadside measurements and fresh test dates.
+
+## Changing departure time versus changing routes
+
+The departure study used monthly +24 h median forecasts to extend the comparison.
+
+The same 980 pairs × 36 nights × two modes give 70,560 comparisons. Both strategies start with the fastest path at 23:00 IST. Change only the route at 23:00, or keep that path and choose the lowest estimated exposure among hourly departures through 10:00. Include the option to leave immediately.
+
+| Season | Mode | Route only | Up to 2 h later | All 12 options | Mean delay with 12 options |
+|---|---|---:|---:|---:|---:|
+| Winter | Walk | 0.72% | 7.41% | 14.76% | 4.25 h |
+| Winter | Drive | 0.42% | 7.52% | 14.94% | 4.27 h |
+| Summer | Walk | 0.65% | 3.48% | 4.57% | 1.57 h |
+| Summer | Drive | 0.40% | 3.53% | 4.63% | 1.63 h |
+| Monsoon | Walk | 0.58% | 2.74% | 20.17% | 4.66 h |
+| Monsoon | Drive | 0.39% | 2.77% | 20.26% | 4.67 h |
+
+On a fixed route with constant speeds, linearly interpolating total exposure is equivalent to interpolating each segment. Only 23:00, 01:00 and 04:00 are direct predictions. Later hours interpolate towards +24 h. The two-hour and five-hour results were checked against the stored direct forecasts. These estimates exclude waiting exposure and use the same forecasts to select and score departures. They do not establish realised savings. Winter 23:00 forecasts lack matching observations.
+
+## Morning and evening departures
+
+The commute study used separate monthly +1, +2 and +3 hour median models. The +2 h model was experimental.
+
+Use the same 980 paths per mode. Start at 07:00, 08:00, 17:00 or 18:00 IST and allow departure up to 30, 60 or 120 minutes later, including leaving immediately. Require coverage at all four starts (35 stations overall and three local). This leaves 37 winter, 66 summer and 97 monsoon dates in 2026. Entries below are mean estimated percentage savings for walking / driving relative to leaving immediately.
+
+| Season | Period | 30 min | 60 min | 120 min |
+|---|---|---:|---:|---:|
+| Winter | Morning | 1.06 / 1.07 | 2.12 / 2.13 | 2.65 / 2.67 |
+| Winter | Evening | 0.85 / 0.83 | 1.69 / 1.67 | 1.70 / 1.67 |
+| Summer | Morning | 0.95 / 0.96 | 1.91 / 1.92 | 6.63 / 6.67 |
+| Summer | Evening | 0.73 / 0.72 | 1.46 / 1.44 | 1.84 / 1.80 |
+| Monsoon | Morning | 1.85 / 1.86 | 3.71 / 3.72 | 5.87 / 5.90 |
+| Monsoon | Evening | 1.48 / 1.45 | 2.96 / 2.90 | 2.99 / 2.92 |
+
+With fixed travel times and a single departure-hour pollution field throughout the trip, half-hour interpolation yields exactly half the 60-minute savings at 30 minutes. These are same-forecast comparisons excluding waiting exposure. Actual conditions and traffic can change during the trip.

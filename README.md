@@ -37,7 +37,7 @@ The first six cities are Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Fa
 - [CPCB via data.gov.in](https://www.data.gov.in/resource/real-time-air-quality-index-various-locations) supplies fallback averages. Check a real response for city filters, timestamp format, station coordinates, pollutant units and averaging window before modelling. An hourly refresh alone cannot establish an hourly concentration.
 - [Open-Meteo](https://open-meteo.com/en/docs) supplies weather forecasts. Store the next 24 whole UTC hours separately for each retrieval.
 - [OpenAQ](https://docs.openaq.org/) is the primary source. Discover fixed CPCB monitors in the NCR bounding box, match city labels in station names, then join latest records to PM2.5 sensor IDs. Unrecognised city labels are skipped. Both delivery channels can share upstream failures.
-- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) are the planned source for roads and land use.
+- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) provide the road network and map data used in the land-use pilot.
 
 ## Choosing the air source
 
@@ -49,7 +49,7 @@ The station registry holds metadata for accepted locations. The snapshot stores 
 
 Once ready to run, use Python 3.12 and install requirements.txt in an isolated environment. Run `python -m unittest discover -s tests` first. Review the source fields with a sample before connecting storage. Apply sql/schema.sql to a dedicated PostgreSQL database. Supply OPENAQ_API_KEY, DATA_GOV_IN_API_KEY and DATABASE_URL through environment variables or GitHub Actions secrets. The example file only lists names. No .env loader is included.
 
-One invocation of `python -m vayupath.collect` attempts one batch. Use [verify_batch.sql](sql/verify_batch.sql) to check the newest slot. Same-hour retries skip existing snapshots. Monitor storage growth and plan retention and archival. No paid services are required to study the code.
+One invocation of `python -m vayupath.collect` attempts one batch. Same-hour retries skip existing snapshots. Monitor storage growth and plan retention and archival. No paid services are required to study the code.
 
 ## Week 1 · Historical PM2.5 and exploratory analysis
 
@@ -85,7 +85,7 @@ The [spatial walkthrough](docs/03-spatial.md) explains how to hide entire groups
 
 ## Week 4 · Routing prototype
 
-The [routing walkthrough](docs/04-routing.md) covers browser Dijkstra, a time versus exposure slider and 12 candidate departure hours. The first build targets central Delhi. Road downloads, real trip comparisons and device measurements are pending.
+The [routing walkthrough](docs/04-routing.md) covers browser Dijkstra, a time versus exposure slider and 12 candidate departure hours. The prototype covers Central Delhi. The walkthrough includes historical estimates for walking and driving. Phone performance measurements remain pending.
 
 ## Next steps
 
