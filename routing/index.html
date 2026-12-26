@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VayuPath · Route comparison</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header>VAYUPATH &nbsp; / &nbsp; HISTORICAL REPLAY</header>
+  <h1>Compare routes in Delhi</h1>
+  <section id="setup" hidden>
+    <p>Route comparison needs a local server to load the road and forecast files.</p>
+    <p><a href="http://127.0.0.1:8000/">Open the route planner</a></p>
+    <p>If the server is offline, run this from the VayuPath folder and keep the terminal open.</p>
+    <code>.venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory routing</code>
+  </section>
+  <div id="planner" hidden>
+  <p id="issue"></p>
+  <div class="controls">
+    <label>Mode
+      <select id="mode"><option value="walk">Walk</option><option value="drive">Drive</option></select>
+    </label>
+    <label>Sample trip
+      <select id="trip">
+        <option>Connaught Place to India Gate</option>
+        <option>Karol Bagh to Mandi House</option>
+        <option>Connaught Place to Pragati Maidan area</option>
+        <option disabled>Custom points</option>
+      </select>
+    </label>
+    <label>Leave at (IST)<select id="hour"></select></label>
+    <label>Time ↔ Lower exposure
+      <input type="range" id="preference" min="0" max="100" step="5" value="100">
+    </label>
+  </div>
+  <p id="status" role="status">Loading local data…</p>
+  <div class="layout">
+    <section>
+      <canvas id="map" width="900" height="900" aria-label="Road network and selected routes"></canvas>
+      <small>Pick two points for a custom trip. North is up. Roads ©
+        <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small>
+    </section>
+    <section>
+      <div id="results" aria-live="polite"></div>
+      <h2>Departure options</h2>
+      <p id="best"></p>
+      <div id="hours"></div>
+    </section>
+  </div>
+  <footer>
+    Exposure index = estimated outdoor PM₂.₅ × minutes (µg·min/m³).
+    Ranges sum segment bounds and have no validated trip-level coverage.
+    The separate severe scenario is experimental. Travel speeds are assumptions.
+    <br>* Interpolated hours are exploratory, especially across the 6–24 h forecast gap.
+    Times refer to the trip’s departure hour. Historical research demo only.
+  </footer>
+  </div>
+</main>
+<script>
+  if (location.protocol === "file:") {
+    document.getElementById("setup").hidden = false
+  } else {
+    document.getElementById("planner").hidden = false
+    import("./preview.mjs").catch(error => {
+      document.getElementById("status").textContent = "Could not load route planner. " + error.message
+    })
+  }
+</script>
+</html>

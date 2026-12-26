@@ -1,0 +1,22 @@
+body { margin: 0; background: #f4f6f5; color: #182f36; font: 16px/1.5 system-ui, sans-serif }
+main { max-width: 1080px; margin: auto; padding: 4vw }
+header, a, #best { color: #006c57 }
+header { font-weight: 700; letter-spacing: .1em; font-size: .8rem }
+h1, h2, p { margin: .5rem 0 }
+h2 { font-size: 1.1rem }
+.controls, .layout { display: flex; flex-wrap: wrap; gap: 1.5rem }
+.controls { padding: 1rem 0 }
+label { display: grid; font-size: .85rem; gap: .3rem }
+select, input { accent-color: #00765e; font: inherit; padding: .5rem; min-height: 32px }
+section { flex: 1; min-width: min(320px, 100%) }
+section:first-child { flex: 1.3 }
+canvas { display: block; width: 100%; cursor: crosshair; background: #e9eeed }
+#status, small, footer { font-size: .85rem; color: #465c61 }
+#status { margin-bottom: 1rem }
+article { background: white; border-left: .35rem solid; padding: .6rem 1rem; margin-bottom: .7rem }
+.hour { display: grid; grid-template-columns: 4.5rem 1fr 5rem; align-items: center; font-size: .85rem; font-variant-numeric: tabular-nums }
+.hour span:last-child { text-align: right }
+.bar { height: .5rem; background: #80b6ac }
+.winner .bar { background: #006c57 }
+.winner { font-weight: bold }
+footer { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #cad6d3 }

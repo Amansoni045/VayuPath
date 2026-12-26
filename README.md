@@ -2,7 +2,7 @@
 
 Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2.5? Would leaving later help more? VayuPath aims to compare those choices using air-quality forecasts, travel time and uncertainty. The planned exposure index is an estimate, not a medical dose.
 
-The hourly collector stores pollution and weather snapshots. Offline experiments use a separate historical dataset to forecast station readings and estimate PM2.5 between monitors. Routing and departure recommendations are still planned.
+The hourly collector stores pollution and weather snapshots. Offline experiments use a separate historical dataset to forecast station readings and estimate PM2.5 between monitors. A browser prototype uses these forecasts to compare routes and departure times.
 
 ## Delhi NCR forecast preview
 
@@ -82,6 +82,10 @@ The [forecasting walkthrough](docs/02-forecasting.md) follows one prediction fro
 ## Week 3 · Estimates between stations
 
 The [spatial walkthrough](docs/03-spatial.md) explains how to hide entire groups of monitors, predict their readings and measure uncertainty. The grid exporter uses historical forecasts and leaves cells blank beyond 20 km from a reporting station. The 80% interval coverage is a target to check on held-out readings.
+
+## Week 4 · Routing prototype
+
+The [routing walkthrough](docs/04-routing.md) covers browser Dijkstra, a time versus exposure slider and 12 candidate departure hours. The first build targets central Delhi. Road downloads, real trip comparisons and device measurements are pending.
 
 ## Next steps
 
