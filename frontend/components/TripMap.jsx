@@ -13,6 +13,7 @@ import { clock } from "../lib/planner"
 export default function TripMap({ graph, layout, forecast, comparison, points, stops, mode, picking, routes, onCancel, onPick }) {
   const container = useRef(null)
   const keepView = useRef(false)
+  const previousStops = useRef([])
   const [panelAbove, setPanelAbove] = useState(false)
   const [map, setMap] = useState(null)
   const [showAir, setShowAir] = useState(false)
@@ -148,7 +149,8 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
       element.append(label)
       return new maplibregl.Marker({ element }).setLngLat(point).addTo(map)
     })
-    if (!stops.some(stop => stop.custom)) keepView.current = false
+    keepView.current = stops.some((stop, i) => stop.custom && stop !== previousStops.current[i])
+    previousStops.current = stops
     const observer = new ResizeObserver(() => {
       map.resize()
       if (!keepView.current) fitTrip(map, points)

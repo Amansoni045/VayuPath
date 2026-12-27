@@ -286,6 +286,9 @@ dialog::backdrop {background:#091f2866;backdrop-filter:blur(5px)}
 .onMap svg:last-child,.matches button svg:last-child {margin-left:auto}
 .onMap {background:var(--mint);color:var(--teal)}
 .onMap:hover {background:#c9efe5}
+.locate {display:flex;align-items:center;gap:12px;width:100%;padding:12px;border-radius:12px;background:var(--teal);color:white;font-size:14px;margin-bottom:8px}
+.locate:hover {filter:brightness(.92)}
+.locationError {font-size:14px;line-height:1.4;margin:8px 0 12px}
 .matches {max-height:min(42dvh,335px);overflow-y:auto}
 .matches button:hover {background:var(--paper)}
 .selection small {display:block;font-size:11px;font-weight:550;margin-top:3px}

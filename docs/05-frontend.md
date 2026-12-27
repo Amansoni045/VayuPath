@@ -2,6 +2,8 @@
 
 The Next.js app lives in `frontend/`. The collector workflow builds the static frontend under `/VayuPath` and publishes `frontend/out` with the four public data bundles. The new UI does not need a database connection or API keys.
 
+**From → Use my current location** requests one browser location fix over HTTPS or localhost. The planner checks accuracy and nearby roads locally. It keeps the selected point in page memory and does not save it to Neon. Users can always search or pick a pin instead.
+
 ## Reading order
 
 | File | What to understand |
