@@ -5,13 +5,14 @@ import numpy as np
 import pandas as pd
 
 from vayupath.ml.live import HOUR, VARIABLES, build_grid, read_inputs
+from vayupath.ml.live_model import apply_cpcb
 
 
 class LiveTests(unittest.TestCase):
     def setUp(self):
         self.now = pd.Timestamp("2026-12-27T01:15:00Z")
         self.db = Mock()
-        self.air = [("Delhi", 28.6, 77 + i / 100, self.now - HOUR, None) for i in range(5)]
+        self.air = [("Delhi", 28.6, 77 + i / 100, self.now - HOUR, None, None) for i in range(5)]
         self.weather = [("Delhi", self.now.floor("h"), self.now - HOUR, dict.fromkeys(VARIABLES, 5))]
 
     def inputs(self):
@@ -19,11 +20,12 @@ class LiveTests(unittest.TestCase):
         return read_inputs(self.db, self.now)
 
     def test_exclude_stale_future_and_invalid_locations(self):
+        self.air = [("Noida", *row[1:]) for row in self.air]
         self.air.extend([
-            ("Delhi", 28.6, 77.2, self.now - 4 * HOUR, 100),
-            ("Delhi", 28.6, 77.3, self.now + HOUR, 100),
-            ("Delhi", None, 77.4, self.now, 100),
-            ("Delhi", 28.6, 77.5, self.now, 42),
+            ("Delhi", 28.6, 77.2, self.now - 4 * HOUR, 100, None),
+            ("Delhi", 28.6, 77.3, self.now + HOUR, 100, None),
+            ("Delhi", None, 77.4, self.now, 100, None),
+            ("Delhi", 28.6, 77.5, self.now, 42, None),
         ])
         sites, _ = self.inputs()
         self.assertEqual(len(sites), 6)
@@ -41,3 +43,40 @@ class LiveTests(unittest.TestCase):
     def test_missing_weather_blocks_incomplete_grid(self):
         with self.assertRaisesRegex(ValueError, "Insufficient"):
             build_grid(*self.inputs(), self.now, 24)
+
+    def test_fallback_is_selected_city_by_city(self):
+        self.air = [
+            ("Delhi", 28.6, 77.2, self.now - HOUR, 90, None),
+            ("Delhi", 28.6, 77.1, self.now, None, 212),
+            ("Noida", 28.5, 77.4, self.now - 4 * HOUR, 110, None),
+            ("Noida", 28.5, 77.4, self.now, None, 320),
+            ("Noida", 28.5, 77.5, self.now - 4 * HOUR, None, 245),
+        ]
+        sites, _ = self.inputs()
+        self.assertEqual(len(sites), 2)
+        self.assertEqual(sites.last_pm.dropna().tolist(), [90])
+        self.assertEqual(sites.cpcb_avg.dropna().tolist(), [320])
+
+    def test_cpcb_adjusts_only_short_horizon_fallback(self):
+        sites = pd.DataFrame({"last_pm": [np.nan, 42, np.nan, np.nan],
+                              "cpcb_avg": [300, 300, np.nan, 501]})
+        bounds = np.tile([160., 200., 240.], (4, 1))
+        for h, expected in [(1, 142.89), (3, 135.50), (6, 134.42)]:
+            adjusted, count = apply_cpcb(bounds, sites, h)
+            self.assertEqual(count, 1)
+            self.assertAlmostEqual(adjusted[0, 1], expected, places=2)
+            self.assertLessEqual(adjusted[0, 0], adjusted[0, 1])
+            self.assertEqual(adjusted[0, 2], 240)
+            np.testing.assert_array_equal(adjusted[1:], bounds[1:])
+        unchanged, count = apply_cpcb(bounds, sites, 24)
+        self.assertEqual(count, 0)
+        np.testing.assert_array_equal(unchanged, bounds)
+
+    @patch("vayupath.ml.live.predict")
+    def test_cpcb_never_replaces_last_pm(self, predict):
+        self.air = [(*row[:-1], 100) for row in self.air]
+        predict.return_value = np.tile([5., 10., 15.], (5, 1))
+        grid = build_grid(*self.inputs(), self.now, 1)
+        self.assertTrue(predict.call_args.args[0].last_pm.isna().all())
+        self.assertEqual(grid["cpcb_inputs"], 5)
+        self.assertTrue(all(cell is None or cell[0] == 0 for cell in grid["cells"]))

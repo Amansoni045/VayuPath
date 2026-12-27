@@ -1,5 +1,8 @@
 """Train a compact model for hourly snapshots, including monitor outages."""
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from lightgbm import Booster
@@ -10,6 +13,7 @@ from .weather import ROOT, load_weather
 
 MODELS = ROOT / "live_models"
 LEVELS = (10, 50, 90)
+CPCB_RIDGE = json.loads(Path(__file__).with_name("cpcb_ridge.json").read_text())
 
 
 def features(stations, target_end, weather):
@@ -48,3 +52,19 @@ def predict(x, horizon):
 
 if __name__ == "__main__":
     train()
+
+
+def apply_cpcb(bounds, sites, horizon):
+    model = CPCB_RIDGE.get(str(horizon))
+    if model is None:
+        return bounds, 0
+
+    fallback = sites.last_pm.isna() & sites.cpcb_avg.between(0, 500)
+    correction = model["slope"] * sites.loc[fallback, "cpcb_avg"] + model["intercept"]
+    adjusted = bounds.copy()
+    adjusted[fallback, 1] = (bounds[fallback, 1] + correction.to_numpy()).clip(min=0)
+
+    # Only the median was fitted. Keep the original bounds unless the estimate crosses them.
+    adjusted[:, 0] = np.minimum(adjusted[:, 0], adjusted[:, 1])
+    adjusted[:, 2] = np.maximum(adjusted[:, 2], adjusted[:, 1])
+    return adjusted, int(fallback.sum())

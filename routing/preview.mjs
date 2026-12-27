@@ -260,9 +260,15 @@ async function refresh() {
   get("switch").href = live ? "?replay" : "./"
   get("switch").textContent = live ? "Open historical replay" : "Check live forecast"
   if (live) {
-    const inputs = first.pm_inputs
-      ? first.pm_inputs + " OpenAQ monitors + weather"
-      : "Weather-based estimate · No fresh OpenAQ readings"
+    const sources = ["Weather"]
+    if (first.pm_inputs) sources.push(first.pm_inputs + " OpenAQ monitors")
+    const fallback = grids.filter(grid => grid.cpcb_inputs > 0)
+    if (fallback.length) {
+      const hours = fallback.map(grid => grid.horizon_hours + "h").join(", ")
+      sources.push("CPCB fallback (" + hours + ") · 24h fallback uses weather only")
+    }
+    if (!first.pm_inputs) sources.push("No fresh OpenAQ readings")
+    const inputs = sources.join(" · ")
     const oldest = Math.min(...grids.map(grid => Date.parse(grid.oldest_input_utc)))
     get("inputs").textContent = inputs + " · Oldest input " + forecastAge(new Date(oldest).toISOString())
   } else {

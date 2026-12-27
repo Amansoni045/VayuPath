@@ -17,25 +17,25 @@ from ..sources import VARIABLES
 from .evaluation import HIGH_PM
 from .features import HORIZONS, HOUR, wind_components
 from .grid import grid_points
-from .live_model import features, predict
+from .live_model import apply_cpcb, features, predict
 from .spatial import interpolate, xy
 
-# CPCB averages have an unknown averaging period. Use only the monitor locations.
+# Keep the CPCB index separate from measured PM2.5.
 AIR = """
 WITH latest AS (
-    SELECT DISTINCT ON (city) id, city, source, raw
+    SELECT DISTINCT ON (city, source) id, city, source, raw
     FROM snapshots
     WHERE source IN ('openaq','cpcb') AND fetched_at BETWEEN %s AND %s
-    ORDER BY city, fetched_at DESC
+    ORDER BY city, source, fetched_at DESC
 )
-SELECT l.city, s.latitude::text, s.longitude::text, p.measured_at, p.pm25_ug_m3
+SELECT l.city, s.latitude::text, s.longitude::text, p.measured_at, p.pm25_ug_m3, NULL
 FROM latest l JOIN openaq_pm25 p ON p.snapshot_id = l.id
 JOIN openaq_stations s USING (location_id)
 UNION ALL
-SELECT l.city, r->>'latitude', r->>'longitude', a.updated_at, NULL
+SELECT l.city, r->>'latitude', r->>'longitude', a.updated_at, NULL, a.reported_avg
 FROM latest l JOIN cpcb_averages a ON a.snapshot_id = l.id
-CROSS JOIN LATERAL jsonb_array_elements(l.raw) r
-WHERE trim(r->>'station') = a.station
+CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN l.source = 'cpcb' THEN l.raw ELSE '[]'::jsonb END) r
+WHERE trim(r->>'station') = a.station AND r->>'pollutant_id' = 'PM2.5'
 """
 
 WEATHER = """
@@ -49,12 +49,15 @@ ORDER BY city, valid_at, fetched_at DESC
 def read_inputs(db, now):
     window = (now - MAX_AGE, now)
     air = db.execute(AIR, window).fetchall()
-    stations = pd.DataFrame(air, columns=["city", "latitude", "longitude", "observed", "last_pm"])
-    for name in ["latitude", "longitude", "last_pm"]:
+    stations = pd.DataFrame(air, columns=["city", "latitude", "longitude", "observed", "last_pm", "cpcb_avg"])
+    for name in ["latitude", "longitude", "last_pm", "cpcb_avg"]:
         stations[name] = pd.to_numeric(stations[name], errors="coerce")
     valid = (stations.latitude.between(SOUTH, NORTH) & stations.longitude.between(WEST, EAST)
              & stations.observed.between(*window))
-    stations = stations[valid].drop_duplicates(["latitude", "longitude"]).reset_index(drop=True)
+    stations = stations[valid]
+    fresh_cities = stations.loc[stations.last_pm.notna(), "city"]
+    use = stations.last_pm.notna() | ~stations.city.isin(fresh_cities)
+    stations = stations[use].drop_duplicates(["latitude", "longitude"]).reset_index(drop=True)
     weather = db.execute(WEATHER, window).fetchall()
     return stations, pd.DataFrame(weather, columns=["city", "valid", "fetched", "values"])
 
@@ -71,7 +74,8 @@ def build_grid(stations, weather, issue, horizon):
         raise ValueError("Invalid weather")
     x = features(sites, pd.Series(end, index=sites.index), wind_components(fields))
     layout, points = grid_points()
-    forecasts = interpolate(xy(sites), predict(x, horizon), points)
+    bounds, cpcb_count = apply_cpcb(predict(x, horizon), sites, horizon)
+    forecasts = interpolate(xy(sites), bounds, points)
     cells = []
     for row in forecasts.itertuples():
         if pd.isna(row.estimate):
@@ -83,6 +87,7 @@ def build_grid(stations, weather, issue, horizon):
         "mode": "live", "issue_utc": issue.isoformat(), "horizon_hours": horizon,
         "expires_utc": (oldest + MAX_AGE).isoformat(), "oldest_input_utc": oldest.isoformat(),
         "monitors": len(sites), "pm_inputs": int(sites.last_pm.count()),
+        "cpcb_inputs": cpcb_count,
         "grid": layout, "cells": cells, "severe": {"threshold": HIGH_PM},
     }
 
@@ -93,6 +98,7 @@ def refresh():
         db.read_only = True
         stations, weather = read_inputs(db, issue)
     grids = [build_grid(stations, weather, issue, h) for h in HORIZONS]
+    print("CPCB corrections by horizon", {g["horizon_hours"]: g["cpcb_inputs"] for g in grids})
     OUTPUT.mkdir(parents=True, exist_ok=True)
     path = OUTPUT / "live.json.gz"
     temp = path.with_suffix(".part")
