@@ -17,6 +17,7 @@ from ..sources import VARIABLES
 from .evaluation import HIGH_PM
 from .features import HORIZONS, HOUR, wind_components
 from .grid import grid_points
+from .live_calibration import calibrate
 from .live_model import apply_cpcb, features, predict
 from .spatial import interpolate, xy
 
@@ -85,7 +86,8 @@ def build_grid(stations, weather, issue, horizon):
     x = features(sites, pd.Series(end, index=sites.index), wind_components(fields))
     layout, points = grid_points()
     bounds, cpcb_count = apply_cpcb(predict(x, horizon), sites, horizon)
-    forecasts = interpolate(xy(sites), bounds, points)
+    calibrated = calibrate(bounds, sites, horizon)
+    forecasts = interpolate(xy(sites), calibrated, points)
     cells = []
     for row in forecasts.itertuples():
         if pd.isna(row.estimate):

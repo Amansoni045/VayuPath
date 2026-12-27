@@ -5,6 +5,8 @@ import numpy as np
 import pandas as pd
 
 from vayupath.ml.live import HOUR, VARIABLES, build_grid, read_inputs, forecast_bundle
+from vayupath.ml.calibrate_live import backtest
+from vayupath.ml.live_calibration import apply_radius, calibrate, fit_radius
 from vayupath.ml.live_model import apply_cpcb
 
 
@@ -106,3 +108,33 @@ class LiveTests(unittest.TestCase):
                 self.assertEqual(spare["pm_inputs"], 0)
                 self.assertEqual(spare["cpcb_inputs"], len(extra) if grid["horizon_hours"] != 24 else 0)
                 self.assertEqual(spare["expires_utc"], (self.now + 2 * HOUR).isoformat())
+
+
+class LiveCalibrationTests(unittest.TestCase):
+    def test_finite_sample_rank_and_median(self):
+        bounds = np.tile([20., 30., 40.], (5, 1))
+        radius = fit_radius(bounds, [31, 32, 33, 34, 80])
+        calibrated = apply_radius(bounds, radius)
+        np.testing.assert_allclose(calibrated, np.tile([0., 30., 80.], (5, 1)))
+        with self.assertRaises(ValueError):
+            fit_radius(bounds[:2], [31, 32])
+
+    def test_mixed_sources_and_weather_only_at_24h(self):
+        sites = pd.DataFrame({"last_pm": [30., np.nan, np.nan], "cpcb_avg": [np.nan, 210., np.nan]})
+        raw = np.tile([20., 30., 100.], (3, 1))
+        adjusted = calibrate(raw, sites, 1)
+        np.testing.assert_array_equal(adjusted[:, 1], raw[:, 1])
+        self.assertLessEqual(adjusted[1, 0], raw[1, 0])
+        self.assertGreaterEqual(adjusted[1, 2], raw[1, 2])
+        self.assertNotEqual(adjusted[0, 2], adjusted[2, 2])
+        day = calibrate(raw, sites, 24)
+        np.testing.assert_array_equal(day[1], day[2])
+
+    def test_future_labels_do_not_change_earlier_bounds(self):
+        times = pd.date_range("2026-12-01", periods=200, freq="h", tz="UTC")
+        rows = pd.DataFrame({"issue": times, "target_end": times + 24 * HOUR,
+                             "lower": 10., "estimate": 20., "upper": 30., "actual": 24.})
+        before = backtest(rows, "weather")
+        rows.loc[rows.target_end >= pd.Timestamp("2026-12-08", tz="UTC"), "actual"] = 500
+        after = backtest(rows, "weather")
+        pd.testing.assert_series_equal(before.cal_upper, after.cal_upper)
