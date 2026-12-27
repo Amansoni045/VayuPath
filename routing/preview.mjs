@@ -144,7 +144,8 @@ function render() {
     const path = fastestRoute(graph, start, end)
     const minutes = Number(get("hour").value)
     const flex = get("flex").value
-    const plan = departureOptions(path, grids, minutes, flex === "all" ? flex : Number(flex))
+    const mode = get("mode").value
+    const plan = departureOptions(path, grids, minutes, flex === "all" ? flex : Number(flex), mode)
     showHours(plan)
     if (flex !== "all" && minutes + Number(flex) >= 720) {
       get("status").textContent = "The forecast window ends early. Showing only available departure times."
@@ -152,7 +153,7 @@ function render() {
     const selected = plan.best ?? plan.options[0]
     get("alert").textContent = selected.alert ? (live ? "Forecast · " : "Replay · ") + label(selected) + " IST · " + selected.alert : ""
     get("compare").textContent = "Compare routes at " + label(selected) + " IST"
-    const forecast = forecastAt(grids, minutes + selected.delay)
+    const forecast = forecastAt(grids, minutes + selected.delay, mode)
     const weight = Number(get("preference").value) / 100
     const comparison = compareRoutes(graph, start, end, forecast, weight, path)
     const { fastest, alternative } = comparison

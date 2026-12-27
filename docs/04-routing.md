@@ -188,3 +188,13 @@ At each UTC midnight the backtest uses only earlier targets with a seven-hour al
 The score is absolute median error divided by the square root of the raw interval width (minimum width 10). The radius uses rank ceil(0.8 × (n + 1)). Multiply by the same scale at inference, keep the median fixed and clip the lower bound at zero. A first pass narrowed CPCB intervals too far, so CPCB also retains the original bounds. This rule was selected on these dates and needs independent validation.
 
 December station coverage increased from 56.4% to 81.3% across 105,681 scenario predictions. Mean width rose from 158.6 to 196.8 µg/m³. The pooled result depends on the simulated outage mix. The 24-hour result was 77.7%. The CPCB subset spans only four to five test times per horizon. These are retrospective station results. Coverage for future dates, unmonitored grid cells, interpolated departures and complete routes remains unverified.
+
+### Route interval replay
+
+Run `.venv/bin/python -m vayupath.ml.calibrate_routes` with Node, the road graphs and the December station and weather data above. This rewrites `route_intervals.json`. The live generator publishes the saved factors with new grids. They stay fixed until refitted.
+
+For 200 seeded pairs of fastest paths per mode, compare predicted exposure against clean hourly monitor readings interpolated to road cells. Split travel time at the hour boundary. These are proxy exposures, with shared stations and spatial smoothing on both sides. They cannot establish personal exposure coverage.
+
+Each UTC day uses the last 24 eligible forecast times with 13 hours for all trips to finish plus the station reporting delay. Fit the finite-sample 80th percentile of absolute error divided by the corresponding side of the interval, separately by mode, source and immediate versus later departure. Limit factors to 0.85–1.10 to moderate swings across correlated trips. Leave CPCB, half-hour offsets and trips outside 2–120 minutes unchanged. Alternative paths use the same factors but were not evaluated separately.
+
+After warm-up, December 12–22 had 84 complete issue times and 12 hourly departures per trip. OpenAQ scenario coverage changed from 83.58% to 79.96% walking and 83.86% to 80.25% driving. Mean widths fell 4.2% and 4.5%. Weather-only coverage changed from 91.03% to 82.79% and 91.09% to 83.05%. These dates informed the adjustment limits. The comparison evaluates rolling refits, not the final frozen factors on independent dates.

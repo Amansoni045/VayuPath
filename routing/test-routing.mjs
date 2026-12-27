@@ -269,3 +269,19 @@ test("switch all horizons at input expiry without extending forecast age", () =>
   assert.equal(activeForecast(maps, expiry), null)
   assert.equal(activeForecast(null, expiry), null)
 })
+
+test("route factors change only live hourly bounds for the selected mode", () => {
+  const maps = grids()
+  const path = { minutes: 10, edges: [{ cell: 1, minutes: 10 }] }
+  const plan = mode => departureOptions(path, maps, 0, 60, mode)
+  maps[0].route_factors = { walk: [0.9, 1.1], drive: [1.1, 0.9] }
+  assert.equal(plan("walk").options[0].exposure.lower, 400)
+  maps[0].mode = "live"
+  const walk = plan("walk")
+  assert.deepEqual(walk.options.map(row => row.exposure.lower), [410, 350, 290])
+  assert.equal(walk.best.delay, plan().best.delay)
+  assert.equal(walk.savedPercent, plan().savedPercent)
+  assert.equal(plan("drive").options[0].exposure.upper, 610)
+  maps[0].route_factors = null
+  assert.equal(plan("drive").options[0].exposure.upper, 600)
+})

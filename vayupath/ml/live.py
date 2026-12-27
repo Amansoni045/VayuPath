@@ -4,6 +4,7 @@ import argparse
 import gzip
 import json
 import os
+from pathlib import Path
 from time import sleep
 
 import numpy as np
@@ -20,6 +21,8 @@ from .grid import grid_points
 from .live_calibration import calibrate
 from .live_model import apply_cpcb, features, predict
 from .spatial import interpolate, xy
+
+ROUTE_INTERVALS = json.loads(Path(__file__).with_name("route_intervals.json").read_text())
 
 # Keep the CPCB index separate from measured PM2.5.
 AIR = """
@@ -95,7 +98,9 @@ def build_grid(stations, weather, issue, horizon):
         else:
             cells.append([round(v, 2) for v in (row.estimate, row.lower, row.upper, row.nearest_km)])
     oldest = min(sites.fetched.min(), sites.observed.min()) if sites.observed.notna().any() else sites.fetched.min()
+    source = "openaq" if sites.last_pm.notna().any() else "weather"
     return {
+        "route_factors": None if cpcb_count else ROUTE_INTERVALS[source],
         "mode": "live", "issue_utc": issue.isoformat(), "horizon_hours": horizon,
         "expires_utc": (oldest + MAX_AGE).isoformat(), "oldest_input_utc": oldest.isoformat(),
         "monitors": len(sites), "pm_inputs": int(sites.last_pm.count()),
