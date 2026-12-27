@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pandas as pd
 
-from vayupath.ml.live import HOUR, VARIABLES, build_grid, read_inputs
+from vayupath.ml.live import HOUR, VARIABLES, build_grid, read_inputs, forecast_bundle
 from vayupath.ml.live_model import apply_cpcb
 
 
@@ -88,3 +88,21 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(len(sites), 5)
         self.assertEqual(sites.last_pm.count(), 1)
         self.assertEqual(sites.cpcb_avg.count(), 4)
+
+    @patch("vayupath.ml.live.predict")
+    def test_expiring_openaq_gets_fresh_standby_without_reusing_old_pm(self, predict):
+        predict.return_value = np.tile([50., 160., 250.], (5, 1))
+        old = [("Delhi", 28.6, 77 + i / 100, self.now - 2.5 * HOUR, 120, None) for i in range(5)]
+        backup = [(*row[:-1], 300) for row in self.air]
+        weather = [("Delhi", self.now.floor("h") + (h - 1) * HOUR, self.now - HOUR,
+                    dict.fromkeys(VARIABLES, 5)) for h in (1, 3, 6, 24)]
+        for extra in [backup, []]:
+            self.db.execute.side_effect = [Mock(fetchall=lambda: old + extra),
+                                           Mock(fetchall=lambda: weather)] * 2
+            grids = forecast_bundle(self.db, self.now)
+            for grid in grids:
+                self.assertEqual(grid["pm_inputs"], 5)
+                spare = grid["standby"]
+                self.assertEqual(spare["pm_inputs"], 0)
+                self.assertEqual(spare["cpcb_inputs"], len(extra) if grid["horizon_hours"] != 24 else 0)
+                self.assertEqual(spare["expires_utc"], (self.now + 2 * HOUR).isoformat())

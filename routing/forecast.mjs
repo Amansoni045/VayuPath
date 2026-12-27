@@ -123,8 +123,16 @@ export function liveReady(grids, now = Date.now()) {
   const issue = Date.parse(grids?.[0]?.issue_utc)
   if (!Array.isArray(grids) || grids.length !== 4 || !(issue <= now && now - issue < 3600000)) return false
   return grids.every((grid, i) =>
-    grid.mode === "live" && grid.horizon_hours === [1, 3, 6, 24][i] &&
+    grid?.mode === "live" && grid.horizon_hours === [1, 3, 6, 24][i] &&
     Date.parse(grid.issue_utc) === issue && Date.parse(grid.expires_utc) > now &&
-    grid.cells?.length === grid.grid.width * grid.grid.height
+    Array.isArray(grid.cells) && grid.cells.length === grid.grid?.width * grid.grid?.height
   )
+}
+
+export function activeForecast(bundle, now = Date.now()) {
+  if (liveReady(bundle, now)) return bundle
+  if (!Array.isArray(bundle)) return null
+  const standby = bundle.map(grid => grid?.standby)
+  if (!liveReady(standby, now) || standby[0].issue_utc !== bundle[0].issue_utc) return null
+  return standby
 }

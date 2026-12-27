@@ -46,15 +46,15 @@ ORDER BY city, valid_at, fetched_at DESC
 """
 
 
-def read_inputs(db, now):
+def read_inputs(db, now, valid_for=pd.Timedelta(0)):
     window = (now - MAX_AGE, now)
     air = db.execute(AIR, window).fetchall()
     stations = pd.DataFrame(air, columns=["city", "latitude", "longitude", "observed", "last_pm", "cpcb_avg"])
     for name in ["latitude", "longitude", "last_pm", "cpcb_avg"]:
         stations[name] = pd.to_numeric(stations[name], errors="coerce")
-    valid = (stations.latitude.between(SOUTH, NORTH) & stations.longitude.between(WEST, EAST)
-             & stations.observed.between(*window))
-    stations = stations[valid]
+    locations = stations[stations.latitude.between(SOUTH, NORTH) & stations.longitude.between(WEST, EAST)]
+    cutoff = now + valid_for - MAX_AGE
+    stations = locations[locations.observed.between(cutoff, now)]
     primary = stations[stations.last_pm.notna()]
     backup = stations[stations.last_pm.isna()]
     covered = set(primary.city)
@@ -62,7 +62,13 @@ def read_inputs(db, now):
         covered.discard("Delhi")
     backup = backup[~backup.city.isin(covered)]
     stations = pd.concat([primary, backup]).drop_duplicates(["latitude", "longitude"]).reset_index(drop=True)
-    weather = db.execute(WEATHER, window).fetchall()
+    if valid_for and (len(stations) < 5 or "Delhi" not in stations.city.values):
+        # Coordinates are static. Discard expiring measurements before using weather alone.
+        coords = locations[["city", "latitude", "longitude"]].drop_duplicates(["latitude", "longitude"])
+        coords = coords.assign(observed=pd.Series(pd.NaT, index=coords.index, dtype="datetime64[ns, UTC]"),
+                               last_pm=np.nan, cpcb_avg=np.nan)
+        stations = pd.concat([stations, coords], ignore_index=True).drop_duplicates(["latitude", "longitude"])
+    weather = db.execute(WEATHER, (cutoff, now)).fetchall()
     return stations, pd.DataFrame(weather, columns=["city", "valid", "fetched", "values"])
 
 
@@ -86,7 +92,7 @@ def build_grid(stations, weather, issue, horizon):
             cells.append(None)
         else:
             cells.append([round(v, 2) for v in (row.estimate, row.lower, row.upper, row.nearest_km)])
-    oldest = min(sites.observed.min(), sites.fetched.min())
+    oldest = min(sites.fetched.min(), sites.observed.min()) if sites.observed.notna().any() else sites.fetched.min()
     return {
         "mode": "live", "issue_utc": issue.isoformat(), "horizon_hours": horizon,
         "expires_utc": (oldest + MAX_AGE).isoformat(), "oldest_input_utc": oldest.isoformat(),
@@ -96,12 +102,27 @@ def build_grid(stations, weather, issue, horizon):
     }
 
 
+def forecast_bundle(db, issue):
+    stations, weather = read_inputs(db, issue)
+    grids = [build_grid(stations, weather, issue, h) for h in HORIZONS]
+    expires = min(pd.Timestamp(grid["expires_utc"]) for grid in grids)
+    if expires < issue + HOUR:
+        backup, weather = read_inputs(db, issue, valid_for=HOUR)
+        try:
+            standby = [build_grid(backup, weather, issue, h) for h in HORIZONS]
+        except ValueError as error:
+            print("Standby unavailable:", error)
+        else:
+            for grid, spare in zip(grids, standby):
+                grid["standby"] = spare
+    return grids
+
+
 def refresh():
     issue = pd.Timestamp.now(tz="UTC").floor("min")
     with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as db:
         db.read_only = True
-        stations, weather = read_inputs(db, issue)
-    grids = [build_grid(stations, weather, issue, h) for h in HORIZONS]
+        grids = forecast_bundle(db, issue)
     print("CPCB corrections by horizon", {g["horizon_hours"]: g["cpcb_inputs"] for g in grids})
     OUTPUT.mkdir(parents=True, exist_ok=True)
     path = OUTPUT / "live.json.gz"
@@ -109,7 +130,7 @@ def refresh():
     with gzip.open(temp, "wt", encoding="utf-8") as stream:
         json.dump(grids, stream, allow_nan=False, separators=(",", ":"))
     temp.replace(path)
-    print(issue, len(stations), "monitors,", stations.last_pm.count(), "OpenAQ inputs", flush=True)
+    print(issue, grids[0]["monitors"], "monitors, standby:", "standby" in grids[0], flush=True)
 
 
 if __name__ == "__main__":

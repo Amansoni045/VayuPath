@@ -1,5 +1,5 @@
 import { buildGraph, nearestNode } from "./graph.mjs"
-import { forecastAt, departureOptions, forecastAge, pollutionAlert, liveReady } from "./forecast.mjs"
+import { forecastAt, departureOptions, forecastAge, pollutionAlert, activeForecast } from "./forecast.mjs"
 import { compareRoutes, fastestRoute } from "./routes.mjs"
 
 const get = id => document.getElementById(id)
@@ -19,7 +19,8 @@ let grids, graph, bounds, points, firstPoint
 let loading = false
 
 async function load(name) {
-  const response = await fetch("./data/" + name + ".json.gz", { cache: "no-store" })
+  const version = name === "live" ? "?minute=" + Math.floor(Date.now() / 60000) : ""
+  const response = await fetch("./data/" + name + ".json.gz" + version, { cache: "no-store" })
   if (!response.ok) throw new Error("Cannot load data/" + name + ".json.gz. Run the road data setup in docs/04-routing.md and refresh.")
   const stream = response.body.pipeThrough(new DecompressionStream("gzip"))
   return new Response(stream).json()
@@ -135,7 +136,7 @@ function comparisonMessage({ fastest, alternative, extraMinutes, savedPercent })
 }
 
 function render() {
-  if (!graph || loading || firstPoint) return
+  if (!grids || !graph || loading || firstPoint) return
   clearResults()
   drawRoads()
   try {
@@ -185,6 +186,7 @@ async function loadMode() {
   try {
     const network = await load(get("mode").value)
     bounds = network.bbox
+    if (!grids) return
     graph = buildGraph(network, grids[0].grid)
   } catch (error) {
     get("status").textContent = error.message
@@ -196,7 +198,7 @@ async function loadMode() {
 }
 
 canvas.onclick = event => {
-  if (!graph) return
+  if (!graph || !grids) return
   const rect = canvas.getBoundingClientRect()
   const [west, south, east, north] = bounds
   const point = [west + (event.clientX - rect.left) / rect.width * (east - west),
@@ -217,7 +219,8 @@ canvas.onclick = event => {
 }
 
 const replay = new URLSearchParams(location.search).has("replay")
-let live = false
+const live = !replay
+let bundle, expiryTimer
 
 function showTimes() {
   const issue = grids[0].issue_utc
@@ -243,14 +246,22 @@ function showTimes() {
   }
 }
 
-async function refresh() {
-  if (!replay) {
-    const latest = await load("live").catch(() => null)
-    if (liveReady(latest)) grids = latest
+function showForecast() {
+  clearTimeout(expiryTimer)
+  grids = replay ? bundle : activeForecast(bundle)
+  get("planning").hidden = !grids
+  if (!grids) {
+    clearResults()
+    get("source").textContent = "WAITING FOR LIVE DATA"
+    get("age").textContent = "No current forecast"
+    get("issue").textContent = ""
+    get("inputs").textContent = "Recommendations paused. Checking again every minute."
+    return
   }
-  live = liveReady(grids)
-  if (!live && grids?.[0].mode !== "historical_replay") {
-    grids = await load("forecasts")
+  if (live) {
+    const expires = Math.min(Date.parse(grids[0].issue_utc) + 3600000,
+      ...grids.map(grid => Date.parse(grid.expires_utc)))
+    expiryTimer = setTimeout(showForecast, Math.max(0, expires - Date.now()))
   }
   const first = grids[0]
   if (!Number.isFinite(Date.parse(first.issue_utc)) || grids.some(g => g.issue_utc !== first.issue_utc)) {
@@ -260,37 +271,38 @@ async function refresh() {
   get("switch").href = live ? "?replay" : "./"
   get("switch").textContent = live ? "Open historical replay" : "Check live forecast"
   if (live) {
-    const sources = ["Weather"]
+    const sources = [grids === bundle ? "Weather" : "Backup forecast · Weather"]
     if (first.pm_inputs) sources.push(first.pm_inputs + " OpenAQ monitors")
     const fallback = grids.filter(grid => grid.cpcb_inputs > 0)
     if (fallback.length) {
       const hours = fallback.map(grid => grid.horizon_hours + "h").join(", ")
       sources.push("CPCB fallback (" + hours + ") · 24h fallback uses weather only")
     }
-    if (!first.pm_inputs) sources.push("No fresh OpenAQ readings")
+    if (!first.pm_inputs) sources.push("No OpenAQ inputs used")
     const inputs = sources.join(" · ")
     const oldest = Math.min(...grids.map(grid => Date.parse(grid.oldest_input_utc)))
     get("inputs").textContent = inputs + " · Oldest input " + forecastAge(new Date(oldest).toISOString())
   } else {
-    get("inputs").textContent = replay ? "Replay only" : "Live data unavailable or expired · Showing replay"
+    get("inputs").textContent = "Replay only"
   }
   showTimes()
-  render()
+  if (!graph && !loading) loadMode()
+  else render()
+}
+
+async function refresh() {
+  if (replay) {
+    bundle = await load("forecasts")
+  } else {
+    const latest = await load("live").catch(() => null)
+    if (activeForecast(latest) && (!bundle || Date.parse(latest[0].issue_utc) >= Date.parse(bundle[0].issue_utc))) {
+      bundle = latest
+    }
+  }
+  showForecast()
 }
 
 async function start() {
-  await refresh()
-  if (!replay) {
-    const update = () => refresh().catch(error => {
-      clearResults()
-      get("age").textContent = "Forecast unavailable"
-      get("status").textContent = error.message
-    })
-    setInterval(update, 60000)
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) update()
-    })
-  }
   points = samples[get("trip").selectedIndex]
   get("trip").onchange = () => {
     firstPoint = null
@@ -301,7 +313,16 @@ async function start() {
   get("hour").onchange = render
   get("flex").onchange = render
   get("preference").oninput = render
-  await loadMode()
+  if (live) {
+    setInterval(refresh, 60000)
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        showForecast()
+        refresh()
+      }
+    })
+  }
+  await refresh()
 }
 
 start().catch(error => { get("status").textContent = error.message })

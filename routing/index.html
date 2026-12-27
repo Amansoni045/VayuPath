@@ -20,6 +20,8 @@
     <span id="inputs"></span>
     <a id="switch" href="?replay">Open historical replay</a>
   </div>
+  <p id="status" role="status">Loading forecast…</p>
+  <div id="planning" hidden>
   <div class="controls">
     <label>Mode
       <select id="mode"><option value="walk">Walk</option><option value="drive">Drive</option></select>
@@ -42,7 +44,7 @@
       </select>
     </label>
   </div>
-  <p id="status" role="status">Loading local data…</p>
+
   <div id="alert" role="status"></div>
   <section class="plan layout">
     <div aria-live="polite">
@@ -71,6 +73,7 @@
       <small>Pick two points for a custom trip. North is up. Roads ©
         <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small>
     </section>
+  </div>
   </div>
   <footer>
     Alerts use peak PM₂.₅ along the route and the project threshold of 250 µg/m³.

@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { cellIndex, departureOptions, hourlyForecast, forecastAge, pollutionAlert, liveReady } from "./forecast.mjs"
+import { cellIndex, departureOptions, hourlyForecast, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
 import { buildGraph, nearestNode } from "./graph.mjs"
 import { MinQueue } from "./queue.mjs"
 import { compareRoutes } from "./routes.mjs"
@@ -249,4 +249,23 @@ test("live mode requires four fresh, consistent grids and unexpired inputs", () 
   assert.equal(liveReady(maps.slice(1), now), false)
   maps[2].expires_utc = new Date(now).toISOString()
   assert.equal(liveReady(maps, now), false)
+})
+
+test("switch all horizons at input expiry without extending forecast age", () => {
+  const maps = grids()
+  const issue = Date.parse(maps[0].issue_utc)
+  const expiry = issue + 600000
+  for (const grid of maps) {
+    grid.mode = "live"
+    grid.grid = layout
+    grid.expires_utc = new Date(issue + 7200000).toISOString()
+    grid.standby = { ...grid }
+  }
+  maps[1].expires_utc = new Date(expiry).toISOString()
+  assert.equal(activeForecast(maps, expiry - 1), maps)
+  assert.equal(activeForecast(maps, expiry)[0], maps[0].standby)
+  assert.equal(activeForecast(maps, issue + 3600000), null)
+  delete maps[3].standby
+  assert.equal(activeForecast(maps, expiry), null)
+  assert.equal(activeForecast(null, expiry), null)
 })

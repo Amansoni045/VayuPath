@@ -169,7 +169,7 @@ Train once. The watcher reads Neon in a read-only transaction every ten minutes 
 .venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory routing
 ```
 
-Open [the planner](http://127.0.0.1:8000/) or [the historical replay](http://127.0.0.1:8000/?replay). The browser checks once a minute. After one hour without a new forecast or three hours since the oldest input, the planner labels and shows the replay. The local forecast process needs the computer on. The cloud collector runs independently.
+Open [the planner](http://127.0.0.1:8000/) or [the historical replay](http://127.0.0.1:8000/?replay). The browser checks once a minute. If any input expires within an hour of issue, the pipeline also builds a standby forecast using only inputs that stay valid for the full hour. It can reuse station coordinates with weather alone, without expired measurements. The browser switches all horizons together on expiry. If both forecasts expire or are missing, recommendations pause until fresh data arrives. Replay is only available by explicit selection. The local forecast process needs the computer on. The cloud collector runs independently.
 
 ### Model limitations
 

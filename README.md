@@ -16,7 +16,7 @@ The 3-hour forecast peaked near Punjabi Bagh at **239 µg/m³**, with a predicti
 
 ## Cloud forecasts
 
-After successful collection on main, GitHub Actions downloads the [versioned planner assets](https://github.com/Amansoni045/VayuPath/releases/tag/planner-assets-v1), verifies the archive, reads Neon and runs 12 trained LightGBM models. GitHub Pages serves the planner, roads and four forecast horizons. A failed job leaves the previous deployment intact. The browser labels historical replay when the forecast expires. See [input limitations](docs/04-routing.md#model-limitations) before interpreting any estimate.
+After successful collection on main, GitHub Actions downloads the [versioned planner assets](https://github.com/Amansoni045/VayuPath/releases/tag/planner-assets-v1), verifies the archive, reads Neon and runs 12 trained LightGBM models. GitHub Pages serves the planner, roads and four forecast horizons. A failed job leaves the previous deployment intact. The browser uses a fresh standby forecast when inputs expire early. Historical replay is opt-in. See [input limitations](docs/04-routing.md#model-limitations) before interpreting any estimate.
 
 ## Week 0 · Hourly collector
 
