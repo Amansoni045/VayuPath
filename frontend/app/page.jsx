@@ -71,7 +71,7 @@ export default function Home() {
   function choose(index, stop) {
     setStops(stops.map((current, i) => i === index ? stop : current))
     reset()
-    if (window.innerWidth <= 800) document.getElementById("options")?.scrollIntoView({ block: "start" })
+    if (!stop.custom && window.innerWidth <= 800) document.getElementById("options")?.scrollIntoView({ block: "start" })
   }
 
   return <main>

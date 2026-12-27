@@ -1,10 +1,6 @@
 import streets from "./streets.json"
 import { places } from "./planner"
 
-export function coordinates([lon, lat]) {
-  return lat.toFixed(6) + ", " + lon.toFixed(6)
-}
-
 function distance([lon, lat], [x, y]) {
   return Math.hypot((lon - x) * 97700, (lat - y) * 111195)
 }
@@ -23,7 +19,7 @@ export function describePoint(point) {
   const landmark = places.find(place => distance(place.point, point) < 60)
   if (landmark) return { name: "Near " + landmark.name, point }
   let closest = 150
-  let name = coordinates(point)
+  let name = "Selected location"
   for (const [street, lines] of Object.entries(streets)) {
     for (const line of lines) {
       for (let i = 1; i < line.length; i++) {

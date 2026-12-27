@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { MapPin, MapPinned, Search, X, ChevronRight } from "lucide-react"
-import { coordinates, searchLocations } from "../lib/locations"
+import { searchLocations } from "../lib/locations"
 import { places } from "../lib/planner"
 
 export default function LocationPicker({ index, stops, onClose, onChoose, onMap }) {
@@ -30,7 +30,7 @@ export default function LocationPicker({ index, stops, onClose, onChoose, onMap 
       </div>
       <div className="search">
         <Search size={19}/>
-        <input type="search" aria-label="Search Central Delhi" placeholder="Landmark, street or lat, lon"
+        <input type="search" aria-label="Search Central Delhi" placeholder="Search a landmark or road"
           value={query} onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {
             if (event.key === "Enter" && query.trim() && results.length && results[0] !== stops[1-index]) select(results[0])
@@ -42,7 +42,7 @@ export default function LocationPicker({ index, stops, onClose, onChoose, onMap 
       <h3>{query ? "Search results" : "Popular places"} · Central Delhi</h3>
       <div className="matches">
         {results.map((place, i) => <button disabled={place === stops[1-index]} key={i} onClick={() => select(place)}>
-          <MapPin size={17}/><span>{place.name}<small>{coordinates(place.point)}</small></span>
+          <MapPin size={17}/><span>{place.name}</span>
           <ChevronRight size={15}/>
         </button>)}
         {!results.length && <p>Try a nearby road or choose the exact spot on the map.</p>}

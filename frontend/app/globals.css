@@ -162,7 +162,7 @@ dialog::backdrop {background:#091f2866;backdrop-filter:blur(5px)}
  .delhi {width:69%;right:-10%}
  h1 {font-size:35px}
  .headline p {max-width:340px}
- .mapTools button:last-child {display:none}
+ .mapTools button:last-child {position:absolute;right:0;top:49px}
  .mapTools {right:12px}
  .duration {left:12px}
  .hint {top:13px}
@@ -267,7 +267,7 @@ dialog::backdrop {background:#091f2866;backdrop-filter:blur(5px)}
  .times button {gap:6px}
  .legend {left:7px;padding-inline:6px}
  .legend small {min-width:27px}
- .mapTools button svg {display:none}
+ .mapTools button:first-child svg {display:none}
  .mapTools {right:7px}
  .duration {left:7px}
  .result>svg {opacity:.4}
@@ -288,9 +288,10 @@ dialog::backdrop {background:#091f2866;backdrop-filter:blur(5px)}
 .onMap:hover {background:#c9efe5}
 .matches {max-height:min(42dvh,335px);overflow-y:auto}
 .matches button:hover {background:var(--paper)}
-.matches small,.pin small,.selection small {display:block;font-size:11px;font-weight:550;margin-top:3px}
+.selection small {display:block;font-size:11px;font-weight:550;margin-top:3px}
 .selection {position:absolute;z-index:3;bottom:40px;left:50%;transform:translateX(-50%);padding:15px;width:min(325px,calc(100% - 30px));background:white;border-radius:15px;box-shadow:0 4px 24px #14333332}
 .selection strong {display:block;padding-right:22px;font-size:15px}
+.selection.above {top:14px;bottom:auto}
 .selection .close {position:absolute;right:9px;top:9px;padding:6px}
 .selection div {display:flex;gap:8px;margin-top:12px}
 .selection div button {flex:1;font-size:13px;color:white;background:var(--teal);border-radius:10px;padding:10px 6px}
@@ -303,6 +304,5 @@ dialog::backdrop {background:#091f2866;backdrop-filter:blur(5px)}
 [hidden].mapTools {display:none}
 @media(max-width:500px){
  .pin span {max-width:142px}
- .pin small {font-size:10px}
  .picker section {padding:17px}
 }

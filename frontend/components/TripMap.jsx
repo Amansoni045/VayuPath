@@ -7,11 +7,13 @@ import { cellIndex } from "../../routing/forecast.mjs"
 import { addLayers, mapStyle, routeLine } from "../lib/mapLayers"
 import { airImage, bands } from "../lib/airLayer"
 import { nearestNode } from "../../routing/graph.mjs"
-import { coordinates, describePoint } from "../lib/locations"
+import { describePoint } from "../lib/locations"
 import { clock } from "../lib/planner"
 
 export default function TripMap({ graph, layout, forecast, comparison, points, stops, mode, picking, routes, onCancel, onPick }) {
   const container = useRef(null)
+  const keepView = useRef(false)
+  const [panelAbove, setPanelAbove] = useState(false)
   const [map, setMap] = useState(null)
   const [showAir, setShowAir] = useState(false)
   const [candidate, setCandidate] = useState(null)
@@ -61,7 +63,10 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
 
   useEffect(() => {
     if (!map) return
-    const click = event => setCandidate(describePoint(event.lngLat.toArray()))
+    const click = event => {
+      keepView.current = true
+      setCandidate(describePoint(event.lngLat.toArray()))
+    }
     map.getCanvas().style.cursor = picking ? "crosshair" : ""
     map.on("click", click)
     return () => { map.off("click", click) }
@@ -72,18 +77,35 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
   }, [picking, stops])
 
   useEffect(() => {
+    if (!map || !picking) return
+    keepView.current = true
+    // Only an explicit search result needs to be brought into view.
+    if (picking.candidate) {
+      map.jumpTo({ center: picking.candidate.point, zoom: Math.max(map.getZoom(), 14) })
+    }
+  }, [map, picking])
+
+  useEffect(() => {
     if (!map || !candidate) return
     const marker = new maplibregl.Marker({ draggable: true, color: "#006f62" })
       .setLngLat(candidate.point).addTo(map)
+    function positionPanel() {
+      const y = map.project(marker.getLngLat()).y
+      setPanelAbove(y > map.getContainer().clientHeight * 0.55)
+    }
+    positionPanel()
+    map.on("move", positionPanel)
+    marker.on("drag", positionPanel)
     marker.on("dragend", () => setCandidate(describePoint(marker.getLngLat().toArray())))
-    map.easeTo({ center: candidate.point, offset: [0, -40], zoom: Math.max(map.getZoom(), 14), duration: 250 })
-    return () => marker.remove()
+    return () => {
+      map.off("move", positionPanel)
+      marker.remove()
+    }
   }, [map, candidate])
 
   function cancel() {
     setCandidate(null)
     onCancel()
-    if (map) fitTrip(map, points)
   }
 
   const node = graph && candidate ? nearestNode(graph, candidate.point) : null
@@ -121,20 +143,15 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
       if (points[0][1] < points[1][1]) element.classList.add("reverse")
       const label = document.createElement("span")
       label.textContent = stops[i].name
-      if (stops[i].custom && stops[i].name !== coordinates(point)) {
-        const detail = document.createElement("small")
-        detail.textContent = coordinates(point)
-        label.append(detail)
-      }
       const dot = document.createElement("i")
       element.append(dot)
       element.append(label)
       return new maplibregl.Marker({ element }).setLngLat(point).addTo(map)
     })
-    const fit = () => fitTrip(map, points)
+    if (!stops.some(stop => stop.custom)) keepView.current = false
     const observer = new ResizeObserver(() => {
       map.resize()
-      fit()
+      if (!keepView.current) fitTrip(map, points)
     })
     observer.observe(map.getContainer())
     return () => {
@@ -156,10 +173,10 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
         <LocateFixed size={18} />
       </button>
     </div>
-    {candidate ? <div className="selection">
+    {candidate ? <div className={panelAbove ? "selection above" : "selection"}>
       <button aria-label="Cancel selection" className="close" onClick={cancel}><X size={17}/></button>
       <strong>{candidate.name}</strong>
-      <small>{coordinates(candidate.point)} · Drag to adjust</small>
+      <small>Drag the pin or tap another spot to adjust</small>
       {node === null ? <p role="status">{graph ? "No road within 500 m. Choose a point in Central Delhi." : "Waiting for roads…"}</p>
         : picking && !valid(picking.index) ? <p role="status">Choose a different road from the other stop.</p> :
         <div>{[0,1].filter(i => !picking || picking.index === i).map(i =>

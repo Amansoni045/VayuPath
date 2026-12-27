@@ -37,7 +37,7 @@ The map starts at the recommended departure. Choosing a time previews that forec
 
 ## Locating stops
 
-Select From or To to search landmarks and roads, or enter latitude, longitude. A road search suggests one point along that road. Drag the marker before confirming to choose the exact spot. A direct map click can set either stop. Exact coordinates describe the chosen point. A nearby street name is a reference, not a verified postal address. Routing still snaps to a road node within 500 m.
+Select From or To to search landmarks and roads, or enter latitude, longitude. A road search suggests one point along that road. Drag the marker before confirming to choose the exact spot. A direct map click can set either stop. The pin stays where you put it. The confirmation card moves out of the way, and Fit trip restores the route view on request. Coordinates stay internal. A nearby street name is a reference, not a verified postal address. Routing still snaps to a road node within 500 m.
 
 The street index in `frontend/lib/streets.json` contains public road names and geometry derived from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). To regenerate it from the OSMnx Central Delhi downloads in `cache/`, run `python -m vayupath.street_names`. Location queries run in the browser. No external address search key is needed.
 
