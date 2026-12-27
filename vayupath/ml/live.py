@@ -55,9 +55,13 @@ def read_inputs(db, now):
     valid = (stations.latitude.between(SOUTH, NORTH) & stations.longitude.between(WEST, EAST)
              & stations.observed.between(*window))
     stations = stations[valid]
-    fresh_cities = stations.loc[stations.last_pm.notna(), "city"]
-    use = stations.last_pm.notna() | ~stations.city.isin(fresh_cities)
-    stations = stations[use].drop_duplicates(["latitude", "longitude"]).reset_index(drop=True)
+    primary = stations[stations.last_pm.notna()]
+    backup = stations[stations.last_pm.isna()]
+    covered = set(primary.city)
+    if (primary.city == "Delhi").sum() < 5:
+        covered.discard("Delhi")
+    backup = backup[~backup.city.isin(covered)]
+    stations = pd.concat([primary, backup]).drop_duplicates(["latitude", "longitude"]).reset_index(drop=True)
     weather = db.execute(WEATHER, window).fetchall()
     return stations, pd.DataFrame(weather, columns=["city", "valid", "fetched", "values"])
 

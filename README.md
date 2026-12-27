@@ -45,7 +45,7 @@ The first six cities are Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Fa
 
 ## Choosing the air source
 
-Keep the newest valid OpenAQ reading per location, in µg/m³, at most three hours old. A partial city stays on OpenAQ. If discovery fails or a city has no valid fresh readings, try data.gov.in for that city. If both fail, flag that batch and continue. Never substitute CPCB averages for verified PM2.5 concentrations in training.
+Keep the newest valid OpenAQ reading per location, in µg/m³, at most three hours old. A partial city stays on OpenAQ. If readings will expire within an hour, the collector also tries to save one CPCB backup for that city and slot. The forecast uses backup locations if no fresh OpenAQ remains in a city, or to supplement Delhi when it has fewer than five fresh monitors. Each source keeps its own timestamps and duplicate check. If discovery fails or a city has no valid fresh readings, try data.gov.in for that city. If both fail, flag that batch and continue. Never substitute CPCB averages for verified PM2.5 concentrations in training.
 
 The station registry holds metadata for accepted locations. The snapshot stores the selected PM2.5 payloads and discovery metadata, including stale stations. Query `first_seen_pm25` for OpenAQ and `first_seen_air` for CPCB only. Filter by `available_at` when rebuilding features. A latest reading is not necessarily a one-hour mean.
 

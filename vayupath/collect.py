@@ -1,10 +1,10 @@
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .quality import clean_air, clean_openaq, clean_weather
+from .quality import MAX_AGE, clean_air, clean_openaq, clean_weather
 from .sources import CITIES, air_snapshot, client, discover_stations, openaq_snapshot, weather_snapshot
 
 
@@ -69,6 +69,10 @@ def collect_air(session, city, stations, openaq_key, cpcb_key):
             return "openaq", fetched_at, raw, openaq_report, rows
 
     print(city, "switching to CPCB", openaq_report)
+    return collect_cpcb(session, city, cpcb_key, openaq_report)
+
+
+def collect_cpcb(session, city, cpcb_key, openaq_report):
     try:
         raw = air_snapshot(session, cpcb_key, city)
         fetched_at = datetime.now(UTC)
@@ -111,6 +115,21 @@ def pending_batches(db, slot):
     return pending
 
 
+def backup_cities(db, slot):
+    # Prepare a backup before OpenAQ readings expire between hourly runs.
+    cutoff = datetime.now(UTC) - MAX_AGE + timedelta(hours=1)
+    rows = db.execute("""
+        SELECT DISTINCT s.city FROM snapshots s
+        JOIN openaq_pm25 p ON p.snapshot_id = s.id
+        WHERE s.slot = %s AND p.measured_at < %s
+          AND NOT EXISTS (
+              SELECT 1 FROM snapshots b
+              WHERE b.city = s.city AND b.slot = s.slot AND b.source = 'cpcb'
+          )
+    """, (slot, cutoff))
+    return [city for city, in rows]
+
+
 def main():
     openaq_key = os.environ.get("OPENAQ_API_KEY")
     cpcb_key = os.environ["DATA_GOV_IN_API_KEY"]
@@ -119,8 +138,6 @@ def main():
     with client() as session, psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
         pending = pending_batches(db, slot)
         print(slot.isoformat(), len(pending), "pending batches")
-        if not pending:
-            return
 
         stations_by_city = {}
         if any(kind == "air" for _, kind in pending):
@@ -147,6 +164,18 @@ def main():
             except Exception as exc:
                 print(city, source, "failed", type(exc).__name__)
                 failures += 1
+
+        for city in backup_cities(db, slot):
+            try:
+                source, fetched_at, raw, report, rows = collect_cpcb(
+                    session, city, cpcb_key, {"backup": True}
+                )
+                if rows:
+                    print(city, "CPCB backup", save(db, source, city, slot, fetched_at, raw, report, rows))
+                else:
+                    print(city, "CPCB backup unavailable")
+            except Exception as exc:
+                print(city, "CPCB backup failed", type(exc).__name__)
     if failures:
         raise SystemExit(f"{failures} source/city batches failed")
 

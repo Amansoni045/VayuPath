@@ -47,7 +47,7 @@ class LiveTests(unittest.TestCase):
     def test_fallback_is_selected_city_by_city(self):
         self.air = [
             ("Delhi", 28.6, 77.2, self.now - HOUR, 90, None),
-            ("Delhi", 28.6, 77.1, self.now, None, 212),
+            ("Delhi", 28.6, 77.2, self.now, None, 212),
             ("Noida", 28.5, 77.4, self.now - 4 * HOUR, 110, None),
             ("Noida", 28.5, 77.4, self.now, None, 320),
             ("Noida", 28.5, 77.5, self.now - 4 * HOUR, None, 245),
@@ -80,3 +80,11 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(predict.call_args.args[0].last_pm.isna().all())
         self.assertEqual(grid["cpcb_inputs"], 5)
         self.assertTrue(all(cell is None or cell[0] == 0 for cell in grid["cells"]))
+
+    def test_sparse_delhi_keeps_fresh_monitor_and_adds_backup_sites(self):
+        self.air = [(*row[:-1], 320) for row in self.air]
+        self.air.append(("Delhi", 28.6, 77, self.now, 120, None))
+        sites, _ = self.inputs()
+        self.assertEqual(len(sites), 5)
+        self.assertEqual(sites.last_pm.count(), 1)
+        self.assertEqual(sites.cpcb_avg.count(), 4)
