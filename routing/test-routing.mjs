@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { cellIndex, departureOptions, hourlyForecast, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
+import { cellIndex, departureOffsets, departureOptions, hourlyForecast, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
 import { buildGraph, nearestNode } from "./graph.mjs"
 import { MinQueue } from "./queue.mjs"
 import { compareRoutes } from "./routes.mjs"
@@ -284,4 +284,10 @@ test("route factors change only live hourly bounds for the selected mode", () =>
   assert.equal(plan("drive").options[0].exposure.upper, 610)
   maps[0].route_factors = null
   assert.equal(plan("drive").options[0].exposure.upper, 600)
+})
+
+test("off-clock issues keep calibrated hours alongside regular departure slots", () => {
+  assert.deepEqual(departureOffsets(4, 53, true).slice(0, 5), [4, 7, 37, 60, 67])
+  assert.deepEqual(departureOffsets(4, 53, false).slice(0, 4), [4, 7, 37, 67])
+  assert.deepEqual(departureOffsets(0, 30, true).slice(0, 4), [0, 30, 60, 90])
 })

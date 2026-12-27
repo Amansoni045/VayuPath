@@ -55,6 +55,18 @@ export function forecastAt(grids, minutes, mode) {
   return { departure, interpolated, cells, threshold, factor }
 }
 
+export function departureOffsets(first, issueMinute, includeHourly) {
+  const offsets = new Set([first])
+  const next = first + 30 - (issueMinute + first) % 30
+  for (let minutes = next; minutes < 720; minutes += 30) offsets.add(minutes)
+  if (includeHourly) {
+    for (let minutes = 60; minutes < 720; minutes += 60) {
+      if (minutes >= first) offsets.add(minutes)
+    }
+  }
+  return [...offsets].sort((a, b) => a - b)
+}
+
 export function forecastAge(issue, now = Date.now()) {
   const minutes = Math.floor((now - Date.parse(issue)) / 60000)
   if (!Number.isFinite(minutes) || minutes < 0) return "Unknown forecast age"

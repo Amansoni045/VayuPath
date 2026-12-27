@@ -1,5 +1,5 @@
 import { buildGraph, nearestNode } from "./graph.mjs"
-import { forecastAt, departureOptions, forecastAge, pollutionAlert, activeForecast } from "./forecast.mjs"
+import { forecastAt, departureOffsets, departureOptions, forecastAge, pollutionAlert, activeForecast } from "./forecast.mjs"
 import { compareRoutes, fastestRoute } from "./routes.mjs"
 
 const get = id => document.getElementById(id)
@@ -233,9 +233,7 @@ function showTimes() {
   const preferred = hour.selectedOptions[0]?.dataset.time
   hour.replaceChildren()
   const first = live ? age : 0
-  const next = first + 30 - (issued.getUTCMinutes() + first) % 30
-  const offsets = [first]
-  for (let minutes = next; minutes < 720; minutes += 30) offsets.push(minutes)
+  const offsets = departureOffsets(first, issued.getUTCMinutes(), live && grids[0].route_factors)
   for (const minutes of offsets) {
     const departure = new Date(issued.getTime() + minutes * 60000)
     const clock = time.format(departure)
