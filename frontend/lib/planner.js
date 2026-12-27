@@ -8,6 +8,14 @@ export const trips = [
   { names: ["Connaught Place", "Pragati Maidan"], points: [[77.2167, 28.6315], [77.2457, 28.6132]] }
 ]
 
+export const places = [
+  { name: "Connaught Place", point: trips[0].points[0] },
+  { name: "India Gate", point: trips[0].points[1] },
+  { name: "Karol Bagh", point: trips[1].points[0] },
+  { name: "Mandi House", point: trips[1].points[1] },
+  { name: "Pragati Maidan", point: trips[2].points[1] }
+]
+
 export function clock(date) {
   return date.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })
 }
