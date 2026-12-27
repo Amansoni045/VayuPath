@@ -15,6 +15,8 @@ function Route({ title, route, warning }) {
 
 function Routes({ comparison, forecast, preference, onPreference }) {
   const { fastest, alternative, extraMinutes, savedPercent } = comparison
+  const warning = alternative && pollutionAlert(alternative, forecast)
+  const uncertain = pollutionAlert(fastest, forecast) || warning
   return <section className="routes">
     <h2>Leaving at {clock(forecast.departure)}</h2>
     <p>Move the slider to trade travel time for lower exposure.</p>
@@ -23,9 +25,9 @@ function Routes({ comparison, forecast, preference, onPreference }) {
       onChange={event => onPreference(Number(event.target.value))} step="5" />
     <Route title="Fastest" route={fastest} />
     {comparison.same ? <p className="same">Both preferences give you the same route.</p> : <>
-      <Route title={preference === 100 ? "Lowest exposure" : "Your preference"} route={alternative}
-        warning={alternative && pollutionAlert(alternative, forecast)} />
-      {savedPercent !== null && <p>{savedPercent.toFixed(1)}% lower estimated exposure · {extraMinutes.toFixed(1)} extra min</p>}
+      <Route title={uncertain ? "Alternative" : preference === 100 ? "Lower exposure option" : "Your preference"} route={alternative}
+        warning={warning} />
+      {uncertain ? <p>Route savings are uncertain. Pollution spikes can exceed the forecast range.</p> : savedPercent !== null && <p>{savedPercent.toFixed(1)}% lower estimated exposure · {extraMinutes.toFixed(1)} extra min</p>}
     </>}
     <small>Exposure = pollution × time. Lower is better.</small>
   </section>
@@ -34,33 +36,34 @@ function Routes({ comparison, forecast, preference, onPreference }) {
 function Times({ plan, preview, selected, now, minutes }) {
   const { best, options, savedPercent } = plan
   const max = Math.max(1, ...options.map(row => row.exposure?.estimate ?? 0))
+  const caution = best && (best.alert || options[0].alert)
   const uncertain = best?.delay > 0 && best.exposure.upper >= options[0].exposure.lower
   return <>
     <section className="result" aria-live="polite">
       <Wind size={90} strokeWidth={1.2} />
       {best ? <>
-        <div className="eyebrow"><Check size={14} strokeWidth={3} />Lowest estimated exposure</div>
+        <div className="eyebrow">{caution ? <><AlertTriangle size={15}/> Severe pollution possible</> : <><Check size={14} strokeWidth={3} />Lowest estimated exposure</>}</div>
         <h2>{now && !best.delay ? "Now · " + clock(best.departure) : clock(best.departure)}</h2>
-        <p>{options.length === 1 ? "Only one time available." : best.delay === 0
+        <p>{caution ? "Lowest forecast estimate only. Spikes may exceed the range, so savings are uncertain." : options.length === 1 ? "Only one time available." : best.delay === 0
           ? "No lower estimate in your time window."
           : savedPercent.toFixed(1) + "% less estimated exposure than " + (now ? "leaving now" : clock(options[0].departure)) + "."}</p>
-        {uncertain && <small>Forecast ranges overlap. Savings are uncertain.</small>}
+        {!caution && uncertain && <small>Forecast ranges overlap. Savings are uncertain.</small>}
       </> : <p>Missing data for your preferred time.</p>}
     </section>
     <div className="chartHead row"><h3>Pollution by departure</h3><small>PM₂.₅ · µg/m³</small></div>
     <div className="times">
-      {options.map(row => <button key={row.delay} className={row === best ? "winner" : ""}
+      {options.map(row => <button key={row.delay} className={row === best && !caution ? "winner" : ""}
         aria-pressed={selected === row} disabled={!row.exposure}
         onClick={() => preview(row === best ? null : row.delay)}>
         <span>{row.delay === 0 && now ? "Now" : clock(row.departure)}</span>
         <span className="track"><i style={{ width: 100 * (row.exposure?.estimate ?? 0) / max + "%" }} /></span>
         <b>{row.exposure ? Math.round(row.exposure.estimate / minutes) : "—"}</b>
-        {row === best ? <Check size={15} strokeWidth={3}/> : <ArrowRight size={14}/>}
+        {row === best && !caution ? <Check size={15} strokeWidth={3}/> : <ArrowRight size={14}/>}
       </button>)}
     </div>
     <div className="row caption">
       <small>{selected === best ? "Route average · Lower is better" : "Viewing " + clock(selected.departure)}</small>
-      {selected !== best && best && <button onClick={() => preview(null)}>Back to best time</button>}
+      {selected !== best && best && <button onClick={() => preview(null)}>Back to estimate</button>}
     </div>
   </>
 }

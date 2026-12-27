@@ -89,7 +89,7 @@ The [spatial walkthrough](docs/03-spatial.md) explains how to hide entire groups
 
 ## Week 4 · Routing prototype
 
-The [routing walkthrough](docs/04-routing.md) covers browser Dijkstra, a time versus exposure slider and 12 candidate departure hours. The prototype covers Central Delhi. The walkthrough includes historical estimates for walking and driving. Phone performance measurements remain pending.
+The [routing walkthrough](docs/04-routing.md) covers browser Dijkstra, a time versus exposure slider and 12 candidate departure hours. The [six-city planner](docs/05-frontend.md) loads walking or driving tiles as needed. The original routing evaluation covers Central Delhi. The walkthrough includes historical estimates for walking and driving. Phone performance measurements remain pending.
 
 ## Next steps
 

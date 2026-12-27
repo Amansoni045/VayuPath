@@ -62,6 +62,12 @@ jobs:
           curl -fsSL --retry 3 -o planner.tar.gz https://github.com/Amansoni045/VayuPath/releases/download/planner-assets-v1/planner-v1.tar.gz
           echo "96d65b01443df7a7aba55ba3374914ce3bacec3f99684c9731b02cca5b2aa715  planner.tar.gz" | sha256sum -c -
           tar -xzf planner.tar.gz
+      - name: Verify and restore six-city road tiles
+        run: |
+          curl -fsSL --retry 3 -o roads-v2.tar https://github.com/Amansoni045/VayuPath/releases/download/road-assets-v2/roads-v2.tar
+          echo "6ff991bfd8c09215a8ef9ba342980d001fb956001780813d8102428a9ebdefd1  roads-v2.tar" | sha256sum -c -
+          mkdir -p frontend/public
+          tar -xf roads-v2.tar -C frontend/public
       - name: Build Next.js planner for GitHub Pages
         working-directory: frontend
         env:
@@ -80,7 +86,7 @@ jobs:
       - name: Prepare public files
         run: |
           mkdir -p frontend/out/data
-          cp routing/data/{walk,drive,forecasts,live}.json.gz frontend/out/data/
+          cp routing/data/{forecasts,live}.json.gz frontend/out/data/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: frontend/out

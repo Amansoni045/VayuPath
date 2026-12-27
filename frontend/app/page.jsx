@@ -6,7 +6,6 @@ import { MapPin, Wind, MousePointerClick } from "lucide-react"
 import Delhi from "../components/Delhi"
 import LocationPicker from "../components/LocationPicker"
 import TripForm from "../components/TripForm"
-import { buildGraph } from "../../routing/graph.mjs"
 import { departureOffsets, forecastAt } from "../../routing/forecast.mjs"
 import { usePlannerData } from "../lib/usePlannerData"
 import { compareTrip, planTrip, places } from "../lib/planner"
@@ -26,7 +25,8 @@ export default function Home() {
   const [preview, setPreview] = useState(null)
   const [routes, setRoutes] = useState(false)
   const [preference, setPreference] = useState(100)
-  const { grids, network, now, message, standby } = usePlannerData(mode, replay)
+  const points = useMemo(() => stops.map(stop => stop.point), [stops])
+  const { grids, graph, now, message, standby } = usePlannerData(mode, replay, points)
   const first = grids?.[0]
   const issue = new Date(first?.issue_utc)
   const age = first && !replay ? Math.floor((now - issue) / 60000) : 0
@@ -38,8 +38,6 @@ export default function Home() {
     offsets.sort((a, b) => a - b)
   }
   const start = offsets.includes(preferredOffset) ? preferredOffset : age
-  const graph = useMemo(() => network && first ? buildGraph(network, first.grid) : null, [network, first])
-  const points = useMemo(() => stops.map(stop => stop.point), [stops])
   const trip = useMemo(() => {
     if (!graph) return null
     try {
@@ -75,11 +73,11 @@ export default function Home() {
   }
 
   return <main>
-    {search !== null && <LocationPicker index={search} stops={stops} graph={graph} dataStatus={message} onClose={() => setSearch(null)}
+    {search !== null && <LocationPicker mode={mode} index={search} stops={stops} graph={graph} dataStatus={message} onClose={() => setSearch(null)}
       onChoose={stop => choose(search, stop)} onMap={candidate => openMap(search, candidate)} />}
     <header><div className="wrap">
       <div className="brand"><Wind size={34} strokeWidth={2.6} />VayuPath</div>
-      <span className="city"><MapPin size={15} /> Central Delhi</span>
+      <span className="city"><MapPin size={15} /> Delhi NCR</span>
       <Guide first={first} now={now} replay={replay} standby={standby}
         toggleReplay={() => { setReplay(!replay); setPreferred(0); reset() }} />
     </div></header>
@@ -116,7 +114,7 @@ export default function Home() {
       <footer><div className="mapLinks"><MousePointerClick size={16}/> Pick on map
         <button onClick={() => openMap(0)}>Start</button>
         <button onClick={() => openMap(1)}>Destination</button></div>
-        <span>Central Delhi · Times in IST · Experimental forecast</span></footer>
+        <span>Delhi NCR · Times in IST · Experimental forecast</span></footer>
     </div>
   </main>
 }

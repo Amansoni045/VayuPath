@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { LocateFixed, MapPin, MapPinned, Search, X, ChevronRight } from "lucide-react"
 import { describePoint, inCoverage, searchLocations } from "../lib/locations"
-import { nearestNode } from "../../routing/graph.mjs"
+import { nearbyRoad, stopRoad } from "../lib/roads"
 import { places } from "../lib/planner"
 
-export default function LocationPicker({ index, stops, graph, dataStatus, onClose, onChoose, onMap }) {
+export default function LocationPicker({ mode, index, stops, graph, dataStatus, onClose, onChoose, onMap }) {
   const ref = useRef(null)
   const pending = useRef(null)
   const [locating, setLocating] = useState(false)
@@ -36,20 +36,28 @@ export default function LocationPicker({ index, stops, graph, dataStatus, onClos
     setMessage(message)
   }
 
-  function usePosition(coords) {
+  async function usePosition(coords, timer) {
     const point = [coords.longitude, coords.latitude]
     if (!inCoverage(point)) {
-      finish("Outside Central Delhi coverage. Search for a start in Central Delhi or choose one on the map.")
+      finish("Outside Delhi NCR coverage. Search for a start in Delhi NCR or choose one on the map.")
       return
     }
     if (coords.accuracy > 500) {
       finish("Location is too approximate. Enable precise location or choose on the map.")
       return
     }
-    const start = nearestNode(graph, point)
+    setMessage("Checking nearby roads…")
+    let start
+    try {
+      start = await nearbyRoad(mode, point)
+    } catch {
+      if (pending.current === timer) finish("Roads unavailable. Try again.")
+      return
+    }
+    if (pending.current !== timer) return
     if (start === null) {
       finish("No supported road within 500 m. Choose a nearby road on the map.")
-    } else if (start === nearestNode(graph, stops[1].point)) {
+    } else if (start === stopRoad(graph, stops[1].point)) {
       finish("You're already near the destination. Choose a different start or destination.")
     } else {
       finish()
@@ -78,7 +86,7 @@ export default function LocationPicker({ index, stops, graph, dataStatus, onClos
 
     try {
       navigator.geolocation.getCurrentPosition(position => {
-        if (pending.current === timer) usePosition(position.coords)
+        if (pending.current === timer) usePosition(position.coords, timer)
       }, failed, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 })
     } catch (error) {
       failed(error)
@@ -94,7 +102,7 @@ export default function LocationPicker({ index, stops, graph, dataStatus, onClos
       </div>
       <div className="search">
         <Search size={19}/>
-        <input type="search" aria-label="Search Central Delhi" placeholder="Search a landmark or road"
+        <input type="search" aria-label="Search Delhi NCR" placeholder="Search a landmark or road"
           value={query} onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {
             if (event.key === "Enter" && query.trim() && results.length && results[0] !== stops[1-index]) select(results[0])
@@ -109,7 +117,7 @@ export default function LocationPicker({ index, stops, graph, dataStatus, onClos
       <button className="onMap" onClick={() => onMap(null)}>
         <MapPinned size={20}/> Choose on map <ChevronRight size={16}/>
       </button>
-      <h3>{query ? "Search results" : "Popular places"} · Central Delhi</h3>
+      <h3>{query ? "Search results" : "Popular places"} · Delhi NCR</h3>
       <div className="matches">
         {results.map((place, i) => <button disabled={place === stops[1-index]} key={i} onClick={() => select(place)}>
           <MapPin size={17}/><span>{place.name}</span>

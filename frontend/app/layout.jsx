@@ -4,7 +4,7 @@ import "./globals.css"
 
 export const metadata = {
   title: "VayuPath · Find a cleaner time to travel",
-  description: "Compare departure times and estimated outdoor PM2.5 exposure on Central Delhi routes."
+  description: "Compare departure times and estimated outdoor PM2.5 exposure on Delhi NCR routes."
 }
 
 export default function Layout({ children }) {

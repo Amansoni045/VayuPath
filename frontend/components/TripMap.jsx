@@ -6,7 +6,7 @@ import { Layers, LocateFixed, MapPin, X, Footprints, Car } from "lucide-react"
 import { cellIndex } from "../../routing/forecast.mjs"
 import { addLayers, mapStyle, routeLine } from "../lib/mapLayers"
 import { airImage, bands } from "../lib/airLayer"
-import { nearestNode } from "../../routing/graph.mjs"
+import { nearbyRoad, stopRoad } from "../lib/roads"
 import { describePoint } from "../lib/locations"
 import { clock } from "../lib/planner"
 
@@ -26,7 +26,7 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
     try {
       view = new maplibregl.Map({
         container: container.current, center: [77.22, 28.62], zoom: 12,
-        attributionControl: { compact: true }, style: mapStyle, minZoom: 9, maxZoom: 17
+        attributionControl: { compact: true }, style: mapStyle, minZoom: 7, maxZoom: 17
       })
     } catch {
       setError("Map unavailable. You can still compare sample trips.")
@@ -109,8 +109,20 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
     onCancel()
   }
 
-  const node = graph && candidate ? nearestNode(graph, candidate.point) : null
-  const valid = index => node !== null && node !== nearestNode(graph, points[1-index])
+  const [snap, setSnap] = useState(null)
+  useEffect(() => {
+    if (!candidate) return
+    let active = true
+    nearbyRoad(mode, candidate.point).then(node => {
+      if (active) setSnap({ candidate, mode, node })
+    }).catch(() => {
+      if (active) setSnap({ candidate, mode, error: true })
+    })
+    return () => { active = false }
+  }, [candidate, mode])
+
+  const ready = graph && snap?.candidate === candidate && snap.mode === mode
+  const valid = index => snap.node !== stopRoad(graph, points[1-index])
 
   useEffect(() => {
     if (!map) return
@@ -165,7 +177,7 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
   const minutes = Math.max(1, Math.round(comparison?.fastest.minutes ?? 0))
   const distance = comparison?.fastest.edges.reduce((total, edge) => total + edge.metres, 0)
   const cell = hover && forecast ? forecast.cells[cellIndex(layout, hover)] : null
-  return <section id="trip-map" className="map" aria-label="Central Delhi PM2.5 map">
+  return <section id="trip-map" className="map" aria-label="Delhi NCR PM2.5 map">
     <div ref={container} className="canvas" />
     <div className="mapTools" hidden={!!picking || !!candidate}>
       <button onClick={() => setShowAir(!showAir)} aria-pressed={showAir} disabled={!forecast}>
@@ -179,7 +191,8 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
       <button aria-label="Cancel selection" className="close" onClick={cancel}><X size={17}/></button>
       <strong>{candidate.name}</strong>
       <small>Drag the pin or tap another spot to adjust</small>
-      {node === null ? <p role="status">{graph ? "No road within 500 m. Choose a point in Central Delhi." : "Waiting for roads…"}</p>
+      {!ready ? <p role="status">Checking roads…</p>
+        : !snap.node ? <p role="status">{snap.error ? "Roads unavailable. Tap to retry." : "No supported road within 500 m. Choose another spot."}</p>
         : picking && !valid(picking.index) ? <p role="status">Choose a different road from the other stop.</p> :
         <div>{[0,1].filter(i => !picking || picking.index === i).map(i =>
           <button key={i} disabled={!valid(i)} onClick={() => onPick(i, { ...candidate, custom: true })}>

@@ -4,6 +4,7 @@ import { cellIndex, departureOffsets, departureOptions, hourlyForecast, forecast
 import { buildGraph, nearestNode } from "./graph.mjs"
 import { MinQueue } from "./queue.mjs"
 import { compareRoutes } from "./routes.mjs"
+import { loadTripGraph, nearbyKeys, tileKey } from "./tiles.mjs"
 
 const layout = { origin_lon_lat: [77, 28], step_lon_lat: [0.01, 0.01], width: 2, height: 1 }
 const nodes = [[77, 28], [77.005, 28], [77.01, 28]]
@@ -290,4 +291,36 @@ test("off-clock issues keep calibrated hours alongside regular departure slots",
   assert.deepEqual(departureOffsets(4, 53, true).slice(0, 5), [4, 7, 37, 60, 67])
   assert.deepEqual(departureOffsets(4, 53, false).slice(0, 4), [4, 7, 37, 67])
   assert.deepEqual(departureOffsets(0, 30, true).slice(0, 4), [0, 30, 60, 90])
+})
+
+test("a faster detour outside the initial tiles is loaded, unrelated roads stay unloaded", async () => {
+  const a = [77.021, 28.02], b = [77.024, 28.02], c = [77.081, 28.02]
+  const start = tileKey(a), detour = tileKey(c)
+  const tiles = {
+    [start]: { nodes: { 10:a, 20:b, 30:c }, roads: [
+      [10,20,20000,30,"primary",a,[]], [10,30,6200,60,"primary",a,[]]
+    ] },
+    [detour]: { nodes: { 30:c, 20:b }, roads: [[30,20,6200,60,"primary",c,[]]] }
+  }
+  const requests = []
+  const graph = await loadTripGraph("drive", [a,b], layout, [start,detour,"1550_570"], key => {
+    requests.push(key)
+    return tiles[key]
+  })
+  assert.deepEqual(requests,[start,detour])
+  assert.equal(graph.nodes.length,3)
+  assert.equal(graph.fastest.edges.length,2)
+  assert.equal(graph.outgoing[nearestNode(graph,b)].length,0)
+})
+
+test("snapping near a tile corner checks roads on all four sides", () => {
+  const keys = ["1539_559","1540_559","1539_560","1540_560"]
+  assert.deepEqual(nearbyKeys([...keys,"1541_560"],[77,28]), keys)
+})
+
+test("missing tiles fail explicitly and cancelled trips stop loading", async () => {
+  const key = tileKey(nodes[0])
+  const args = ["walk",nodes.slice(0,2),layout,[key]]
+  await assert.rejects(loadTripGraph(...args, () => Promise.reject(new Error("offline"))), /offline/)
+  await assert.rejects(loadTripGraph(...args, () => assert.fail(), AbortSignal.abort()), {name:"AbortError"})
 })

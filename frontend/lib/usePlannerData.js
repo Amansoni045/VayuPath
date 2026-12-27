@@ -1,3 +1,4 @@
+import { tripGraph } from "./roads"
 import { useEffect, useState } from "react"
 import { activeForecast } from "../../routing/forecast.mjs"
 
@@ -16,21 +17,12 @@ async function readData(name, signal) {
   return new Response(stream).json()
 }
 
-export function usePlannerData(mode, replay) {
+export function usePlannerData(mode, replay, points) {
   const [roads, setRoads] = useState(null)
   const [bundle, setBundle] = useState(null)
   const [now, setNow] = useState(0)
   const [roadError, setRoadError] = useState(false)
   const [forecastError, setForecastError] = useState(false)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    setRoadError(false)
-    readData(mode, controller.signal)
-      .then(data => setRoads({ mode, data }))
-      .catch(() => { if (!controller.signal.aborted) setRoadError(true) })
-    return () => controller.abort()
-  }, [mode])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -82,11 +74,26 @@ export function usePlannerData(mode, replay) {
     return () => clearTimeout(timer)
   }, [grids, first, replay])
 
+  const layout = JSON.stringify(first?.grid)
+  useEffect(() => {
+    if (!layout) return
+    const controller = new AbortController()
+    const { signal } = controller
+    setRoadError(false)
+    tripGraph(mode, points, JSON.parse(layout), signal)
+      .then(graph => {
+        if (!signal.aborted) setRoads({ mode, points, layout, graph })
+      })
+      .catch(() => { if (!signal.aborted) setRoadError(true) })
+    return () => controller.abort()
+  }, [mode, points, layout])
+
+  const graph = roads?.mode === mode && roads.points === points && roads.layout === layout ? roads.graph : null
   let message = ""
   if (roadError) message = "Roads unavailable. Reload to retry."
   else if (!grids && (forecastError || data)) message = replay
     ? "Replay unavailable." : "Live forecast expired or unavailable. Retrying every minute."
-  else if (!grids || roads?.mode !== mode) message = "Loading roads and forecast…"
+  else if (!grids || !graph) message = "Loading roads and forecast…"
 
-  return { grids, network: roads?.mode === mode ? roads.data : null, now, message, standby: grids && grids !== data }
+  return { grids, graph, now, message, standby: grids && grids !== data }
 }

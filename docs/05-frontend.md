@@ -2,7 +2,7 @@
 
 The Next.js app lives in `frontend/`. The collector workflow builds the static frontend under `/VayuPath` and publishes `frontend/out` with the four public data bundles. The new UI does not need a database connection or API keys.
 
-**From → Use my current location** requests one browser location fix over HTTPS or localhost. The planner checks accuracy and nearby roads locally. It keeps the selected point in page memory and does not save it to Neon. Users can always search or pick a pin instead.
+**From → Use my current location** requests one browser location fix over HTTPS or localhost. The planner requests nearby road tiles and checks accuracy and distance locally. Tile requests reveal the approximate area to the host. It keeps the selected point in page memory and does not save it to Neon. Users can always search or pick a pin instead.
 
 ## Reading order
 
@@ -44,3 +44,11 @@ Select From or To to search landmarks and roads, or enter latitude, longitude. A
 The street index in `frontend/lib/streets.json` contains public road names and geometry derived from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). To regenerate it from the OSMnx Central Delhi downloads in `cache/`, run `python -m vayupath.street_names`. Location queries run in the browser. No external address search key is needed.
 
 The live header shows current IST from the device clock. Forecast issue time and input age appear in How it works. Replay uses its historical timestamp.
+
+## Six-city road tiles
+
+Run `node routing/partition.mjs` from the project root with the combined walking and driving graphs in `data/ncr_roads/combined`. Then build the frontend. The generated `frontend/public/roads` directory is ignored by Git. Restore it before a fresh build with `tar -xf data/ncr_roads/roads-v2.tar -C frontend/public` after creating that directory. The Pages workflow verifies and restores [the archive](https://github.com/Amansoni045/VayuPath/releases/download/road-assets-v2/roads-v2.tar) before building Next.js. The original planner archive only has Central Delhi.
+
+Each directed road belongs to its start tile. Border nodes keep the same ID across files. The browser loads a corridor first, then checks whether a missing tile could offer a faster path. This lower bound uses regional distance scales and the current speed caps (4.8 and 60 km/h). Revisit those assumptions before changing regions or speeds. Exposure comparisons search only the roads loaded for that trip. Street-name search remains concentrated in Central Delhi. The city shortcuts are sample points.
+
+Run `node --test routing/test-routing.mjs` and `node routing/benchmark-tiles.mjs`. The benchmark uses the same historical forecast for both graphs. Local file timings exclude network and rendering. The full build excludes route search, while the tiled time includes fastest-path search.

@@ -1,7 +1,7 @@
 import { MinQueue } from "./queue.mjs"
 import { exposure } from "./forecast.mjs"
 
-export function shortestPath(graph, start, end, edgeCost) {
+export function shortestPath(graph, start, end, edgeCost, visit) {
   const costs = new Float64Array(graph.nodes.length).fill(Infinity)
   const previous = new Array(graph.nodes.length)
   const queue = new MinQueue()
@@ -11,6 +11,7 @@ export function shortestPath(graph, start, end, edgeCost) {
   while (queue.items.length) {
     const { node, cost } = queue.pop()
     if (cost > costs[node]) continue
+    visit?.(node, cost)
     if (node === end) break
     for (const edge of graph.outgoing[node]) {
       const next = cost + edgeCost(edge)

@@ -35,7 +35,7 @@ export function describePoint(point) {
 }
 
 export function inCoverage([lon, lat]) {
-  return lon >= 77.16 && lon <= 77.27 && lat >= 28.57 && lat <= 28.67
+  return lon >= 76.83 && lon <= 77.65 && lat >= 28.26 && lat <= 28.89
 }
 
 export function searchLocations(input) {
