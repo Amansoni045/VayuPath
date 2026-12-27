@@ -34,6 +34,10 @@ export function describePoint(point) {
   return { name, point }
 }
 
+export function inCoverage([lon, lat]) {
+  return lon >= 77.16 && lon <= 77.27 && lat >= 28.57 && lat <= 28.67
+}
+
 export function searchLocations(input) {
   const query = input.trim().toLowerCase()
   if (!query) return places
@@ -41,7 +45,7 @@ export function searchLocations(input) {
   if (pair) {
     const lat = Number(pair[1])
     const lon = Number(pair[2])
-    if (lon < 77.16 || lon > 77.27 || lat < 28.57 || lat > 28.67) return []
+    if (!inCoverage([lon, lat])) return []
     return [describePoint([lon, lat])]
   }
   const matches = places.filter(place => place.name.toLowerCase().includes(query))

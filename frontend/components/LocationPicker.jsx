@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react"
 import { LocateFixed, MapPin, MapPinned, Search, X, ChevronRight } from "lucide-react"
-import { describePoint, searchLocations } from "../lib/locations"
+import { describePoint, inCoverage, searchLocations } from "../lib/locations"
 import { nearestNode } from "../../routing/graph.mjs"
 import { places } from "../lib/planner"
 
-export default function LocationPicker({ index, stops, graph, onClose, onChoose, onMap }) {
+export default function LocationPicker({ index, stops, graph, dataStatus, onClose, onChoose, onMap }) {
   const ref = useRef(null)
+  const pending = useRef(null)
   const [locating, setLocating] = useState(false)
   const [message, setMessage] = useState("")
   const [query, setQuery] = useState("")
@@ -16,7 +17,11 @@ export default function LocationPicker({ index, stops, graph, onClose, onChoose,
     const dialog = ref.current
     dialog.showModal()
     dialog.querySelector("input").focus()
-    return () => dialog.close()
+    return () => {
+      clearTimeout(pending.current)
+      pending.current = null
+      dialog.close()
+    }
   }, [])
 
   function select(place) {
@@ -24,35 +29,60 @@ export default function LocationPicker({ index, stops, graph, onClose, onChoose,
     else onMap(place)
   }
 
+  function finish(message = "") {
+    clearTimeout(pending.current)
+    pending.current = null
+    setLocating(false)
+    setMessage(message)
+  }
+
+  function usePosition(coords) {
+    const point = [coords.longitude, coords.latitude]
+    if (!inCoverage(point)) {
+      finish("Outside Central Delhi coverage. Search for a start in Central Delhi or choose one on the map.")
+      return
+    }
+    if (coords.accuracy > 500) {
+      finish("Location is too approximate. Enable precise location or choose on the map.")
+      return
+    }
+    const start = nearestNode(graph, point)
+    if (start === null) {
+      finish("No supported road within 500 m. Choose a nearby road on the map.")
+    } else if (start === nearestNode(graph, stops[1].point)) {
+      finish("You're already near the destination. Choose a different start or destination.")
+    } else {
+      finish()
+      const { name } = describePoint(point)
+      onChoose({ name: name === "Selected location" ? "Current location" : name, point })
+    }
+  }
+
   function locate() {
     if (!navigator.geolocation) {
-      setMessage("Location is unavailable in this browser. Choose on the map instead.")
+      finish("Location is unavailable in this browser. Choose on the map instead.")
       return
     }
     setLocating(true)
-    setMessage("")
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
-      if (!ref.current?.open) return
-      setLocating(false)
-      const point = [coords.longitude, coords.latitude]
-      const start = nearestNode(graph, point)
-      if (coords.accuracy > 500) {
-        setMessage("Location is too approximate. Enable precise location or choose on the map.")
-      } else if (start === null) {
-        setMessage("No supported road nearby. Choose a start in Central Delhi.")
-      } else if (start === nearestNode(graph, stops[1].point)) {
-        setMessage("You're already near the destination. Choose a different start or destination.")
-      } else {
-        const { name } = describePoint(point)
-        onChoose({ name: name === "Selected location" ? "Current location" : name, point })
-      }
-    }, error => {
-      if (!ref.current?.open) return
-      setLocating(false)
-      setMessage(error.code === 1
-        ? "Location access is blocked. Allow it in browser settings or choose on the map."
-        : "Couldn't find your location. Try again or choose on the map.")
-    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 })
+    setMessage("Allow location access in your browser, or choose on the map.")
+    const timeoutMessage = "Location timed out. Check location permissions and try again, or choose on the map."
+    const timer = setTimeout(() => finish(timeoutMessage), 12000)
+    pending.current = timer
+
+    function failed(error) {
+      if (pending.current !== timer) return
+      if (error.code === 1) finish("Location access is blocked. Allow it in browser settings or choose on the map.")
+      else if (error.code === 3) finish(timeoutMessage)
+      else finish("Couldn't find your location. Try again or choose on the map.")
+    }
+
+    try {
+      navigator.geolocation.getCurrentPosition(position => {
+        if (pending.current === timer) usePosition(position.coords)
+      }, failed, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 })
+    } catch (error) {
+      failed(error)
+    }
   }
 
   return <dialog className="picker" ref={ref} aria-labelledby="locationTitle" onCancel={onClose}
@@ -71,10 +101,10 @@ export default function LocationPicker({ index, stops, graph, onClose, onChoose,
           }}/>
       </div>
       {index === 0 && <>
-        <button className="locate" onClick={locate} disabled={locating || !graph}>
-          <LocateFixed size={20}/> {locating ? "Finding your location…" : "Use my current location"}
+        <button className="locate" onClick={locating ? () => finish() : locate} disabled={!graph && !locating}>
+          <LocateFixed size={20}/> {locating ? "Finding your location… · Cancel" : "Use my current location"}
         </button>
-        {message && <p className="locationError" role="status">{message}</p>}
+        {(message || !graph) && <p className="locationError" role="status">{message || dataStatus}</p>}
       </>}
       <button className="onMap" onClick={() => onMap(null)}>
         <MapPinned size={20}/> Choose on map <ChevronRight size={16}/>

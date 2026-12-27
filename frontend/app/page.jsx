@@ -75,7 +75,7 @@ export default function Home() {
   }
 
   return <main>
-    {search !== null && <LocationPicker index={search} stops={stops} graph={graph} onClose={() => setSearch(null)}
+    {search !== null && <LocationPicker index={search} stops={stops} graph={graph} dataStatus={message} onClose={() => setSearch(null)}
       onChoose={stop => choose(search, stop)} onMap={candidate => openMap(search, candidate)} />}
     <header><div className="wrap">
       <div className="brand"><Wind size={34} strokeWidth={2.6} />VayuPath</div>
