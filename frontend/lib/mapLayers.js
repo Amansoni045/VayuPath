@@ -1,4 +1,4 @@
-export const mapStyle = "https://tiles.openfreemap.org/styles/dark"
+export const mapStyle = "https://tiles.openfreemap.org/styles/positron"
 
 export function routeLine(graph, route) {
   if (!route) return { type: "FeatureCollection", features: [] }
@@ -12,11 +12,11 @@ export function addLayers(map) {
     map.addSource(name, { type: "geojson", data: routeLine(null, null) })
   }
   for (const [id, source, color, width, blur] of [
-    ["glow", "fastest", "#42ebcc", 21, 17],
-    ["outline", "fastest", "#08262c", 10, 0],
-    ["fastest", "fastest", "#69f9d5", 5, 0],
-    ["border", "alternative", "#111929", 8, 0],
-    ["alternative", "alternative", "#ffcf78", 4, 0]
+    ["glow", "fastest", "#143f66", 14, 10],
+    ["outline", "fastest", "#ffffff", 10, 0],
+    ["fastest", "fastest", "#06776e", 6, 0],
+    ["border", "alternative", "#ffffff", 8, 0],
+    ["alternative", "alternative", "#6254c6", 5, 0]
   ]) {
     map.addLayer({
       id, source, type: "line", layout: { "line-join": "round", "line-cap": "round" },

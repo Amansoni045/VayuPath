@@ -9,7 +9,7 @@ export default function Guide({ first, now, replay, standby, toggleReplay }) {
   return <>
     <div className="source">
       <span className={status === "Live" ? "live" : ""} />
-      {status}{first && " · " + clock(new Date(first.issue_utc)) + " IST"}
+      {status}{first && " · " + clock(new Date(replay ? first.issue_utc : now)) + " IST"}
     </div>
     <button className="help" aria-label="How it works and data sources" onClick={() => dialog.current.showModal()}>
       <CircleHelp size={18} /><span>How it works</span>
@@ -22,12 +22,12 @@ export default function Guide({ first, now, replay, standby, toggleReplay }) {
       <h3>Choose a time</h3>
       <p>Set your trip and how long you can wait. We compare departure times on the fastest path, then show the one with the lowest estimated outdoor PM₂.₅ exposure.</p>
       <h3>Read the map</h3>
-      <p>Colours show estimated PM₂.₅ in 1 km cells at the suggested time. Blank areas lack data. Stops snap to a road within 500 m. Routes cover Central Delhi and are for comparison only.</p>
+      <p>Turn on the air layer to see estimated PM₂.₅ in 1 km cells at the selected time. Blank areas lack data. Stops snap to a road within 500 m. Routes cover Central Delhi and are for comparison only.</p>
       <h3>Understand the numbers</h3>
-      <p>The index adds up PM₂.₅ × minutes along the route. Lower is better within one travel mode. It excludes waiting, traffic and cabin filtration. Conditions are held fixed during travel.</p>
-      <p>Ranges are estimates of outdoor exposure. They cannot guarantee personal exposure. Times marked * use interpolation, which may miss spikes. The experimental severe alert uses 250 µg/m³.</p>
+      <p>Departure rows show the time-weighted average PM₂.₅. Select a row to see its map. Route comparison adds up PM₂.₅ × minutes. Lower is better within one travel mode. It excludes waiting, traffic and cabin filtration. Conditions are held fixed during travel.</p>
+      <p>Ranges are estimates of outdoor exposure. They cannot guarantee personal exposure. Times between forecast hours use interpolation, which may miss spikes. The experimental severe alert uses 250 µg/m³.</p>
       <h3>{replay ? "Historical replay" : "Forecast data"}</h3>
-      {first ? <p>{new Date(first.issue_utc).toLocaleString("en-GB", { timeZone: "Asia/Kolkata" })} IST
+      {first ? <p>Forecast issued {new Date(first.issue_utc).toLocaleString("en-GB", { timeZone: "Asia/Kolkata" })} IST
         {!replay && <><br />{first.pm_inputs} OpenAQ monitors · {first.cpcb_inputs} CPCB fallback inputs (1h, 3h, 6h)
           <br />Open-Meteo weather · Oldest input {forecastAge(first.oldest_input_utc, now)}</>}
       </p> : <p>Forecast unavailable. Live data is checked every minute.</p>}

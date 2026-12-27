@@ -6,12 +6,15 @@ import { Layers, LocateFixed, MapPin, X, Footprints, Car } from "lucide-react"
 import { cellIndex } from "../../routing/forecast.mjs"
 import { addLayers, mapStyle, routeLine } from "../lib/mapLayers"
 import { airImage, bands } from "../lib/airLayer"
+import { nearestNode } from "../../routing/graph.mjs"
+import { coordinates, describePoint } from "../lib/locations"
 import { clock } from "../lib/planner"
 
-export default function TripMap({ graph, layout, forecast, comparison, points, stops, mode, picking, best, onCancel, onPick }) {
+export default function TripMap({ graph, layout, forecast, comparison, points, stops, mode, picking, routes, onCancel, onPick }) {
   const container = useRef(null)
   const [map, setMap] = useState(null)
-  const [showAir, setShowAir] = useState(true)
+  const [showAir, setShowAir] = useState(false)
+  const [candidate, setCandidate] = useState(null)
   const [hover, setHover] = useState(null)
   const [error, setError] = useState("")
 
@@ -29,17 +32,16 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
     view.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right")
     view.on("style.load", () => {
       const colors = {
-        background: "#0c1729", water: "#0a354b", landuse_park: "#123741",
-        landcover_wood: "#16363b", building: "#1a283b", highway_major_inner: "#50617a",
-        highway_minor: "#37465b", highway_motorway_inner: "#546580"
+        background: "#edf0e9", water: "#9bd5ea", park: "#addbac",
+        landcover_wood: "#b2dcb2", landuse_residential: "#e7ebe8", building: "#d9e0dc",
+        highway_minor: "#ffffff", highway_major_inner: "#fffdf7", highway_motorway_inner: "#fff3c8"
       }
       for (const layer of view.getStyle().layers) {
-        if (layer.id === "landcover_wood") view.setPaintProperty(layer.id, "fill-pattern", null)
-        if (colors[layer.id]) view.setPaintProperty(layer.id, layer.type + "-color", colors[layer.id])
-        if (layer.type === "symbol" && layer.layout?.["text-field"]) {
-          view.setPaintProperty(layer.id, "text-color", "#a6b6c8")
-          view.setPaintProperty(layer.id, "text-halo-color", "#101c2c")
+        if (layer.id.includes("shield") && layer.filter) {
+          view.setFilter(layer.id, ["all", ["has", "ref_length"], layer.filter])
         }
+        if (colors[layer.id]) view.setPaintProperty(layer.id, layer.type + "-color", colors[layer.id])
+        if (layer.id === "park" || layer.id === "landcover_wood") view.setPaintProperty(layer.id, "fill-opacity", 0.88)
       }
     })
     view.on("error", event => {
@@ -58,15 +60,34 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
   }, [])
 
   useEffect(() => {
-    if (!map || !onPick) return
-    const pick = event => onPick(event.lngLat.toArray())
-    map.getCanvas().style.cursor = "crosshair"
-    map.on("click", pick)
-    return () => {
-      map.off("click", pick)
-      map.getCanvas().style.cursor = ""
-    }
-  }, [map, onPick])
+    if (!map) return
+    const click = event => setCandidate(describePoint(event.lngLat.toArray()))
+    map.getCanvas().style.cursor = picking ? "crosshair" : ""
+    map.on("click", click)
+    return () => { map.off("click", click) }
+  }, [map, picking])
+
+  useEffect(() => {
+    setCandidate(picking?.candidate ?? null)
+  }, [picking, stops])
+
+  useEffect(() => {
+    if (!map || !candidate) return
+    const marker = new maplibregl.Marker({ draggable: true, color: "#006f62" })
+      .setLngLat(candidate.point).addTo(map)
+    marker.on("dragend", () => setCandidate(describePoint(marker.getLngLat().toArray())))
+    map.easeTo({ center: candidate.point, offset: [0, -40], zoom: Math.max(map.getZoom(), 14), duration: 250 })
+    return () => marker.remove()
+  }, [map, candidate])
+
+  function cancel() {
+    setCandidate(null)
+    onCancel()
+    if (map) fitTrip(map, points)
+  }
+
+  const node = graph && candidate ? nearestNode(graph, candidate.point) : null
+  const valid = index => node !== null && node !== nearestNode(graph, points[1-index])
 
   useEffect(() => {
     if (!map) return
@@ -88,19 +109,25 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
     if (!map) return
     const path = comparison?.fastest
     const other = comparison?.alternative
-    const same = other && path.edges.length === other.edges.length &&
-      path.edges.every((edge, i) => edge === other.edges[i])
     map.getSource("fastest").setData(routeLine(graph, path))
-    map.getSource("alternative").setData(routeLine(graph, same ? null : other))
-  }, [map, graph, comparison])
+    map.getSource("alternative").setData(routeLine(graph, routes && !comparison?.same ? other : null))
+  }, [map, graph, comparison, routes])
 
   useEffect(() => {
     if (!map) return
     const markers = points.map((point, i) => {
       const element = document.createElement("div")
       element.className = "pin " + (i ? "end" : "start")
+      if (points[0][1] < points[1][1]) element.classList.add("reverse")
       const label = document.createElement("span")
       label.textContent = stops[i].name
+      if (stops[i].custom && stops[i].name !== coordinates(point)) {
+        const detail = document.createElement("small")
+        detail.textContent = coordinates(point)
+        label.append(detail)
+      }
+      const dot = document.createElement("i")
+      element.append(dot)
       element.append(label)
       return new maplibregl.Marker({ element }).setLngLat(point).addTo(map)
     })
@@ -116,26 +143,40 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
     }
   }, [map, points, stops])
 
+  const minutes = Math.max(1, Math.round(comparison?.fastest.minutes ?? 0))
+  const distance = comparison?.fastest.edges.reduce((total, edge) => total + edge.metres, 0)
   const cell = hover && forecast ? forecast.cells[cellIndex(layout, hover)] : null
   return <section id="trip-map" className="map" aria-label="Central Delhi PM2.5 map">
     <div ref={container} className="canvas" />
-    <div className="mapTools">
+    <div className="mapTools" hidden={!!picking || !!candidate}>
       <button onClick={() => setShowAir(!showAir)} aria-pressed={showAir} disabled={!forecast}>
-        <Layers size={17} /> PM₂.₅
+        <Layers size={17} /> Air quality <i/>
       </button>
       <button aria-label="Fit trip" disabled={!map || points.length !== 2} onClick={() => fitTrip(map, points)}>
         <LocateFixed size={18} />
       </button>
     </div>
-    {(onPick || error) ? <div className="hint"><MapPin size={16} />
-      {error || (picking === 1 ? "Pick destination" : "Pick starting point")}
-      {onPick && <button onClick={onCancel} aria-label="Cancel selection"><X size={16} /></button>}
+    {candidate ? <div className="selection">
+      <button aria-label="Cancel selection" className="close" onClick={cancel}><X size={17}/></button>
+      <strong>{candidate.name}</strong>
+      <small>{coordinates(candidate.point)} · Drag to adjust</small>
+      {node === null ? <p role="status">{graph ? "No road within 500 m. Choose a point in Central Delhi." : "Waiting for roads…"}</p>
+        : picking && !valid(picking.index) ? <p role="status">Choose a different road from the other stop.</p> :
+        <div>{[0,1].filter(i => !picking || picking.index === i).map(i =>
+          <button key={i} disabled={!valid(i)} onClick={() => onPick(i, { ...candidate, custom: true })}>
+            {i ? "Set destination" : "Set start"}
+          </button>)}</div>}
+    </div> : (picking || error) ? <div className="hint"><MapPin size={16} />
+      {error || (picking.index === 1 ? "Tap your destination" : "Tap your starting point")}
+      {picking && <button onClick={cancel} aria-label="Cancel selection"><X size={16} /></button>}
     </div> : comparison && <div className="duration">
-      {best && <b>Leave {clock(best.departure)}</b>}
+
       {mode === "walk" ? <Footprints size={17} /> : <Car size={17} />}
-      {Math.round(comparison.fastest.minutes)} min
+      <b>{minutes} min</b> · {(distance/1000).toFixed(1)} km
+      <span>{clock(forecast.departure)} → {clock(new Date(+forecast.departure + minutes * 60000))}</span>
     </div>}
-    {showAir && forecast && <div className="legend">
+    {!candidate && routes && comparison?.alternative && !comparison.same && <div className="key">Fastest <b>Alternative</b></div>}
+    {!candidate && showAir && forecast && <div className="legend">
       <strong>PM₂.₅ · µg/m³</strong>
       <span>{hover ? cell ? Math.round(cell.estimate) + " at cursor" : "No estimate" : "1 km grid"}</span>
       <div>{bands.map(([value, color]) =>
@@ -149,9 +190,9 @@ function fitTrip(map, points) {
   points.forEach(point => bounds.extend(point))
   const canvas = map.getContainer()
   if (canvas.clientWidth < 200 || canvas.clientHeight < 300) return
-  const mobile = canvas.clientHeight < 500
-  const padding = mobile ? { top: 127, left: 78, right: 78, bottom: 158 }
-    : { top: 127, left: 100, right: 100, bottom: 148 }
+  const mobile = canvas.clientWidth < 620
+  const padding = mobile ? { top: 152, left: 79, right: 79, bottom: 129 }
+    : { top: 137, left: 104, right: 104, bottom: 107 }
   const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14 })
   if (camera) map.jumpTo(camera)
 }

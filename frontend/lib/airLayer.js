@@ -1,6 +1,6 @@
 export const bands = [
-  [0, "#24e8c1"], [50, "#4cc5ff"], [100, "#8381ff"],
-  [150, "#ce66e6"], [200, "#ff6682"], [250, "#ff9b41"]
+  [0, "#11bf95"], [50, "#9fce45"], [100, "#ffcf42"],
+  [150, "#ff9235"], [200, "#f8564a"], [250, "#a04aa9"]
 ]
 
 // Grid rows start in the south. Canvas rows start in the north.
@@ -20,7 +20,7 @@ export function airImage(layout, cells) {
     if (!cell) return
     const band = Math.min(Math.floor(cell.estimate / 50), bands.length - 1)
     ctx.fillStyle = bands[band][1]
-    ctx.globalAlpha = 0.09 + 0.13 * Math.min(cell.estimate / 300, 1)
+    ctx.globalAlpha = 0.20 + 0.13 * Math.min(cell.estimate / 300, 1)
     ctx.fillRect(index % width, height - 1 - Math.floor(index / width), 1, 1)
   })
   return {

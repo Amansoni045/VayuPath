@@ -1,35 +1,35 @@
 import { nearestNode } from "../../routing/graph.mjs"
 import { fastestRoute, compareRoutes } from "../../routing/routes.mjs"
-import { departureOptions, forecastAt } from "../../routing/forecast.mjs"
-
-export const trips = [
-  { names: ["Connaught Place", "India Gate"], points: [[77.2167, 28.6315], [77.2295, 28.6129]] },
-  { names: ["Karol Bagh", "Mandi House"], points: [[77.1907, 28.644], [77.234, 28.6259]] },
-  { names: ["Connaught Place", "Pragati Maidan"], points: [[77.2167, 28.6315], [77.2457, 28.6132]] }
-]
+import { departureOptions } from "../../routing/forecast.mjs"
 
 export const places = [
-  { name: "Connaught Place", point: trips[0].points[0] },
-  { name: "India Gate", point: trips[0].points[1] },
-  { name: "Karol Bagh", point: trips[1].points[0] },
-  { name: "Mandi House", point: trips[1].points[1] },
-  { name: "Pragati Maidan", point: trips[2].points[1] }
+  { name: "Connaught Place", point: [77.2167, 28.6315] },
+  { name: "India Gate", point: [77.2295, 28.6129] },
+  { name: "Karol Bagh", point: [77.1907, 28.644] },
+  { name: "Mandi House", point: [77.234, 28.6259] },
+  { name: "Pragati Maidan", point: [77.2457, 28.6132] },
+  { name: "New Delhi Station", point: [77.2195, 28.6426] },
+  { name: "Khan Market", point: [77.227, 28.6002] },
+  { name: "Lodhi Garden", point: [77.2193, 28.5931] },
+  { name: "Jantar Mantar", point: [77.2166, 28.6271] },
+  { name: "Bengali Market", point: [77.2326, 28.6298] }
 ]
 
 export function clock(date) {
-  return date.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })
+  return date.toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })
 }
 
 export function planTrip(graph, grids, points, mode, start, flexibility) {
   const [from, to] = points.map(point => nearestNode(graph, point))
   const path = fastestRoute(graph, from, to)
   const plan = departureOptions(path, grids, start, flexibility, mode)
-  const delay = plan.best?.delay ?? 0
-  const forecast = forecastAt(grids, start + delay, mode)
-  return { from, to, path, plan, forecast }
+  return { from, to, path, plan }
 }
 
-export function compareTrip(graph, trip, preference) {
-  const { from, to, forecast, path } = trip
-  return compareRoutes(graph, from, to, forecast, preference / 100, path)
+export function compareTrip(graph, trip, forecast, preference) {
+  const comparison = compareRoutes(graph, trip.from, trip.to, forecast, preference / 100, trip.path)
+  const { fastest, alternative } = comparison
+  const same = alternative && fastest.edges.length === alternative.edges.length &&
+    fastest.edges.every((edge, i) => edge === alternative.edges[i])
+  return { ...comparison, same }
 }

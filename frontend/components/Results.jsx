@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, Route as RouteIcon, Wind } from "lucide-react"
+import { AlertTriangle, Check, Clock3, GitCompareArrows, Wind, ArrowRight, Map } from "lucide-react"
 import { pollutionAlert } from "../../routing/forecast.mjs"
 import { clock } from "../lib/planner"
 
@@ -7,60 +7,75 @@ function Route({ title, route, warning }) {
   const air = route.exposure
   return <div className="route">
     <div className="row"><b>{title}</b><b>{route.minutes.toFixed(1)} min</b></div>
-    <p>{air ? "Index " + Math.round(air.estimate) + " · Range " + Math.round(air.lower) + "–" +
-      Math.round(air.upper) : "Incomplete pollution data"}</p>
+    {air ? <p>Exposure {Math.round(air.estimate)} · Range {Math.round(air.lower)}–{Math.round(air.upper)}</p>
+      : <p>Incomplete pollution data</p>}
     {warning && <p className="warning">{warning}</p>}
   </div>
 }
 
-export default function Results({ trip, comparison, preference, onPreference }) {
-  const { forecast, plan } = trip
+function Routes({ comparison, forecast, preference, onPreference }) {
+  const { fastest, alternative, extraMinutes, savedPercent } = comparison
+  return <section className="routes">
+    <h2>Leaving at {clock(forecast.departure)}</h2>
+    <p>Move the slider to trade travel time for lower exposure.</p>
+    <div className="row"><b>Faster</b><b>Cleaner</b></div>
+    <input type="range" aria-label="Preference for lower exposure" value={preference}
+      onChange={event => onPreference(Number(event.target.value))} step="5" />
+    <Route title="Fastest" route={fastest} />
+    {comparison.same ? <p className="same">Both preferences give you the same route.</p> : <>
+      <Route title={preference === 100 ? "Lowest exposure" : "Your preference"} route={alternative}
+        warning={alternative && pollutionAlert(alternative, forecast)} />
+      {savedPercent !== null && <p>{savedPercent.toFixed(1)}% lower estimated exposure · {extraMinutes.toFixed(1)} extra min</p>}
+    </>}
+    <small>Exposure = pollution × time. Lower is better.</small>
+  </section>
+}
+
+function Times({ plan, preview, selected, now, minutes }) {
   const { best, options, savedPercent } = plan
   const max = Math.max(1, ...options.map(row => row.exposure?.estimate ?? 0))
-  const { fastest, alternative, extraMinutes } = comparison
-  const same = alternative && fastest.edges.length === alternative.edges.length &&
-    fastest.edges.every((edge, i) => edge === alternative.edges[i])
-  const warning = best?.alert || options[0].alert
-
+  const uncertain = best?.delay > 0 && best.exposure.upper >= options[0].exposure.lower
   return <>
     <section className="result" aria-live="polite">
-      <div className="row">
-        <h2>Best time to leave</h2>
-        <Wind size={23} />
-      </div>
+      <Wind size={90} strokeWidth={1.2} />
       {best ? <>
-        <strong>{clock(best.departure)}<small> IST</small></strong>
+        <div className="eyebrow"><Check size={14} strokeWidth={3} />Lowest estimated exposure</div>
+        <h2>{now && !best.delay ? "Now · " + clock(best.departure) : clock(best.departure)}</h2>
         <p>{options.length === 1 ? "Only one time available." : best.delay === 0
-          ? "Your preferred time has the lowest estimate."
-          : savedPercent.toFixed(1) + "% less estimated exposure by waiting " + best.delay + " min."}</p>
-        {best.delay > 0 && best.exposure.upper >= options[0].exposure.lower &&
-          <small>Ranges overlap. The benefit is uncertain.</small>}
+          ? "No lower estimate in your time window."
+          : savedPercent.toFixed(1) + "% less estimated exposure than " + (now ? "leaving now" : clock(options[0].departure)) + "."}</p>
+        {uncertain && <small>Forecast ranges overlap. Savings are uncertain.</small>}
       </> : <p>Missing data for your preferred time.</p>}
     </section>
-    {warning && <p className="warning"><AlertTriangle size={16} />{warning}</p>}
-    <section className="chart">
-      <div className="row"><h3>Exposure index</h3><small>Lower is better</small></div>
-      <div className="bars">
-        {options.map(row => <div key={row.delay} className={row === best ? "winner" : ""} title={row.alert}>
-          <b>{row.exposure ? Math.round(row.exposure.estimate) : "—"}</b>
-          <div className="bar"><i style={{ height: 100 * (row.exposure?.estimate ?? 0) / max + "%" }} /></div>
-          <span>{clock(row.departure)}{row.interpolated && "*"}</span>
-        </div>)}
-      </div>
-      <small>* Interpolated · Fastest route · Times in IST</small>
-    </section>
-    <details>
-      <summary><RouteIcon size={18} /> Compare routes <ChevronDown size={17} /></summary>
-      <div className="row"><small>Faster</small><small>Lower exposure</small></div>
-      <input type="range" aria-label="Preference for lower exposure" value={preference}
-        onChange={event => onPreference(Number(event.target.value))} step="5" />
-      <Route title="Fastest" route={fastest} />
-      {same ? <p>Both preferences select the same route.</p> : <>
-        <Route title={preference === 100 ? "Lowest exposure" : "Your preference"} route={alternative}
-          warning={alternative && pollutionAlert(alternative, forecast)} />
-        {comparison.savedPercent !== null &&
-          <p>{comparison.savedPercent.toFixed(1)}% lower estimated exposure · {extraMinutes.toFixed(1)} extra min</p>}
-      </>}
-    </details>
+    <div className="chartHead row"><h3>Pollution by departure</h3><small>PM₂.₅ · µg/m³</small></div>
+    <div className="times">
+      {options.map(row => <button key={row.delay} className={row === best ? "winner" : ""}
+        aria-pressed={selected === row} disabled={!row.exposure}
+        onClick={() => preview(row === best ? null : row.delay)}>
+        <span>{row.delay === 0 && now ? "Now" : clock(row.departure)}</span>
+        <span className="track"><i style={{ width: 100 * (row.exposure?.estimate ?? 0) / max + "%" }} /></span>
+        <b>{row.exposure ? Math.round(row.exposure.estimate / minutes) : "—"}</b>
+        {row === best ? <Check size={15} strokeWidth={3}/> : <ArrowRight size={14}/>}
+      </button>)}
+    </div>
+    <div className="row caption">
+      <small>{selected === best ? "Route average · Lower is better" : "Viewing " + clock(selected.departure)}</small>
+      {selected !== best && best && <button onClick={() => preview(null)}>Back to best time</button>}
+    </div>
+  </>
+}
+
+export default function Results({ trip, comparison, selected, forecast, preference, onPreference, preview, routes, setRoutes, now }) {
+  return <>
+    <div className="tabs">
+      <button aria-pressed={!routes} onClick={() => setRoutes(false)}><Clock3 size={17} />Departure times</button>
+      <button aria-pressed={routes} onClick={() => setRoutes(true)}><GitCompareArrows size={17} />Compare routes</button>
+    </div>
+    {selected.alert && <p role="status" className="warning"><AlertTriangle size={17}/>{selected.alert}</p>}
+    {routes ? <Routes {...{ comparison, forecast, preference, onPreference }} /> :
+      <Times plan={trip.plan} minutes={trip.path.minutes} {...{ selected, preview, now }} />}
+    <button className="viewMap" onClick={() => document.getElementById("trip-map").scrollIntoView({block:"center"})}>
+      <Map size={16}/> View route at {clock(selected.departure)}
+    </button>
   </>
 }

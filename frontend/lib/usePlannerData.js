@@ -35,13 +35,24 @@ export function usePlannerData(mode, replay) {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    let timer
+    function tick() {
+      clearTimeout(timer)
+      if (document.hidden) return
+      refresh()
+      if (!replay) timer = setTimeout(tick, 60000 - Date.now() % 60000)
+    }
+
     async function refresh() {
       setNow(Date.now())
       try {
         const data = await readData(replay ? "forecasts" : "live", signal)
         if (signal.aborted) return
         if (!replay && !activeForecast(data)) throw new Error("Expired forecast")
-        setBundle({ replay, data })
+        setBundle(previous => {
+          if (previous?.replay === replay && previous.data[0].issue_utc > data[0].issue_utc) return previous
+          return { replay, data }
+        })
         setNow(Date.now())
         setForecastError(false)
       } catch {
@@ -49,13 +60,14 @@ export function usePlannerData(mode, replay) {
       }
     }
     setForecastError(false)
-    refresh()
-    const timer = replay ? null : setInterval(refresh, 60000)
-    if (!replay) window.addEventListener("focus", refresh)
+    tick()
+    document.addEventListener("visibilitychange", tick)
+    if (!replay) window.addEventListener("focus", tick)
     return () => {
       controller.abort()
-      clearInterval(timer)
-      window.removeEventListener("focus", refresh)
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", tick)
+      window.removeEventListener("focus", tick)
     }
   }, [replay])
 

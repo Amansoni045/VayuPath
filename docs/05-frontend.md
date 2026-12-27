@@ -7,6 +7,8 @@ The Next.js app lives in `frontend/`. The collector workflow builds the static f
 | File | What to understand |
 | --- | --- |
 | [app/page.jsx](../frontend/app/page.jsx) | How mode, map points, departure, flexibility and the slider update the planner |
+| [components/TripForm.jsx](../frontend/components/TripForm.jsx) | Where users choose landmarks, map pins and time preferences |
+| [components/Delhi.jsx](../frontend/components/Delhi.jsx) | The original vector illustration of Delhi |
 | [lib/usePlannerData.js](../frontend/lib/usePlannerData.js) | How the browser reads compressed public files, refreshes live data and handles expiry |
 | [lib/planner.js](../frontend/lib/planner.js) | How the existing road graph, departure search and route comparison connect |
 | [components/Results.jsx](../frontend/components/Results.jsx) | How the fastest path determines the suggested time and why the slider only changes route choice |
@@ -18,9 +20,9 @@ The Next.js app lives in `frontend/`. The collector workflow builds the static f
 
 ## Data flow
 
-The browser reads `walk.json.gz` or `drive.json.gz` and `live.json.gz` from the existing public GitHub Pages data directory. Replay explicitly loads `forecasts.json.gz`. MapLibre draws OpenFreeMap dark tiles based on OpenStreetMap. Route calculations use the existing modules in `routing/`.
+The browser reads `walk.json.gz` or `drive.json.gz` and `live.json.gz` from the existing public GitHub Pages data directory. Replay explicitly loads `forecasts.json.gz`. MapLibre draws the OpenFreeMap Positron map based on OpenStreetMap. Route calculations use the existing modules in `routing/`.
 
-The map shows the recommended departure on the fastest path. PM₂.₅ colours represent estimated concentrations in µg/m³. An uncoloured cell has no estimate. The route index also accounts for travel duration. The map covers a larger area than the Central Delhi road graph.
+The map starts at the recommended departure. Choosing a time previews that forecast. The departure chart divides the exposure index by trip minutes to show time-weighted PM₂.₅. Switch to Compare routes to include differences in trip length. PM₂.₅ colours represent estimated concentrations in µg/m³. An uncoloured cell has no estimate. The route index also accounts for travel duration. The map covers a larger area than the Central Delhi road graph.
 
 ## Configuration
 
@@ -32,3 +34,11 @@ The map shows the recommended departure on the fastest path. PM₂.₅ colours r
 - Compare both modes against the existing planner with identical trips, forecasts and departure times.
 - Check map attribution, missing cells, invalid endpoints and mobile performance.
 - Check standby, expiry, manual replay and recovery when live data returns.
+
+## Locating stops
+
+Select From or To to search landmarks and roads, or enter latitude, longitude. A road search suggests one point along that road. Drag the marker before confirming to choose the exact spot. A direct map click can set either stop. Exact coordinates describe the chosen point. A nearby street name is a reference, not a verified postal address. Routing still snaps to a road node within 500 m.
+
+The street index in `frontend/lib/streets.json` contains public road names and geometry derived from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). To regenerate it from the OSMnx Central Delhi downloads in `cache/`, run `python -m vayupath.street_names`. Location queries run in the browser. No external address search key is needed.
+
+The live header shows current IST from the device clock. Forecast issue time and input age appear in How it works. Replay uses its historical timestamp.
