@@ -48,6 +48,11 @@ jobs:
             requirements-live.txt
       - name: Install forecast dependencies
         run: python -m pip install -r requirements-live.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Test live inputs and routing
         run: |
           python -m unittest discover -s tests_ml -p test_live.py
@@ -57,18 +62,28 @@ jobs:
           curl -fsSL --retry 3 -o planner.tar.gz https://github.com/Amansoni045/VayuPath/releases/download/planner-assets-v1/planner-v1.tar.gz
           echo "96d65b01443df7a7aba55ba3374914ce3bacec3f99684c9731b02cca5b2aa715  planner.tar.gz" | sha256sum -c -
           tar -xzf planner.tar.gz
+      - name: Build Next.js planner for GitHub Pages
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_BASE_PATH: /VayuPath
+          NEXT_PUBLIC_DATA_URL: /VayuPath/data
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -s out/index.html
+          grep -q '/VayuPath/_next/' out/index.html
       - name: Generate four forecast grids from Neon
         run: python -m vayupath.ml.live
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Prepare public files
         run: |
-          mkdir -p site/data
-          cp routing/{index.html,style.css,preview.mjs,forecast.mjs,graph.mjs,queue.mjs,routes.mjs} site/
-          cp routing/data/{walk,drive,forecasts,live}.json.gz site/data/
+          mkdir -p frontend/out/data
+          cp routing/data/{walk,drive,forecasts,live}.json.gz frontend/out/data/
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: site
+          path: frontend/out
           retention-days: 1
 
   deploy:

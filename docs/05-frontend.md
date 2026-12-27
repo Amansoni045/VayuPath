@@ -1,6 +1,6 @@
 # Week 5 · Departure planner
 
-The Next.js app lives in `frontend/`. The existing GitHub Pages workflow still publishes the Week 4 planner. The new UI does not need a database connection or API keys.
+The Next.js app lives in `frontend/`. The collector workflow builds the static frontend under `/VayuPath` and publishes `frontend/out` with the four public data bundles. The new UI does not need a database connection or API keys.
 
 ## Reading order
 

@@ -236,7 +236,7 @@ dialog p { line-height: 1.65; color: #c7d4e1 }
   .mapTools { top: 12px; right: 12px; gap: 5px }
   .mapTools button, .duration { font-size: 12px; height: 36px; padding: 0 10px; gap: 6px }
   .duration { top: 12px; left: 12px }
-  .legend { padding: 8px 11px; left: 12px; bottom: 12px; font-size: 12px }
+  .legend { padding: 8px 11px; left: 12px; bottom: 38px; font-size: 12px }
   .legend div { margin-top: 6px }
   .legend small { min-width: 34px; font-size: 10px; border-width: 4px }
   .pin span { font-size: 12px; padding: 6px 10px }
