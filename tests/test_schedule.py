@@ -1,8 +1,8 @@
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
-from vayupath.collect import pending_batches
+from vayupath.collect import pending_batches, refresh_cities
 from vayupath.sources import CITIES
 
 
@@ -27,3 +27,16 @@ class ScheduleTests(unittest.TestCase):
         saved_batches.remove(("Delhi", "open_meteo"))
         saved_batches.remove(("Noida", "cpcb"))
         self.assertCountEqual(self.pending(saved_batches), [("Delhi", "open_meteo"), ("Noida", "air")])
+
+    def test_refresh_only_expiring_or_fallback_cities_after_cooldown(self):
+        db = Mock()
+        slot = datetime(2026, 1, 1, 11, tzinfo=UTC)
+        now = slot + timedelta(minutes=27)
+        db.execute.return_value = [
+            ("Delhi", slot, now - timedelta(hours=2.5)),
+            ("Noida", slot, None),
+            ("Ghaziabad", slot, now - timedelta(hours=1)),
+            ("Faridabad", now - timedelta(minutes=5), None),
+        ]
+        self.assertEqual(refresh_cities(db, slot, slot), [])
+        self.assertEqual(refresh_cities(db, slot, now), ["Delhi", "Noida"])

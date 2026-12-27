@@ -1,8 +1,8 @@
 import unittest
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from vayupath.collect import collect_air
+from vayupath.collect import collect_air, refresh_openaq
 from vayupath.quality import clean_openaq, IST
 from vayupath.sources import station_city, discover_stations
 
@@ -24,6 +24,19 @@ def sample(age=1, value=0, unit="µg/m³", fetched_at=None):
 
 
 class OpenAQTests(unittest.TestCase):
+    @patch("vayupath.collect.save")
+    @patch("vayupath.collect.openaq_snapshot")
+    def test_refresh_saves_only_newer_measurements(self, snapshot, save):
+        now = datetime.now(UTC)
+        db = Mock()
+        db.execute.return_value = [(2, now - timedelta(hours=1))]
+        snapshot.return_value = [sample(fetched_at=now)]
+        refresh_openaq(db, None, "Delhi", {}, "test", now)
+        save.assert_not_called()
+        snapshot.return_value = [sample(age=0.5, fetched_at=now)]
+        refresh_openaq(db, None, "Delhi", {}, "test", now)
+        self.assertEqual(len(save.call_args.args[-1]), 1)
+
     def test_city_labels(self):
         self.assertEqual(station_city("Park, Greater Noida - UPPCB"), "Greater Noida")
         self.assertEqual(station_city("Sector - 62, Noida, UP - IMD"), "Noida")

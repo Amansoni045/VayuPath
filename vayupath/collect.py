@@ -115,16 +115,47 @@ def pending_batches(db, slot):
     return pending
 
 
+def refresh_cities(db, slot, now):
+    if now < slot + timedelta(minutes=20):
+        return []
+    rows = db.execute("""
+        SELECT s.city, max(s.fetched_at), min(p.measured_at)
+        FROM snapshots s LEFT JOIN openaq_pm25 p ON p.snapshot_id = s.id
+        WHERE s.slot >= %s AND s.slot <= %s AND s.source IN ('openaq','cpcb')
+        GROUP BY s.city
+    """, (slot, now))
+    cutoff = now - MAX_AGE + timedelta(hours=1)
+    return [city for city, fetched, oldest in rows
+            if city in CITIES and now - fetched >= timedelta(minutes=15)
+            and (oldest is None or oldest < cutoff)]
+
+
+def refresh_openaq(db, session, city, stations, key, slot):
+    raw = openaq_snapshot(session, key, stations)
+    fetched = datetime.now(UTC)
+    rows, report = clean_openaq(raw, city, fetched)
+    previous = dict(db.execute("""
+        SELECT p.location_id, max(p.measured_at)
+        FROM openaq_pm25 p JOIN snapshots s ON s.id = p.snapshot_id
+        WHERE s.city = %s AND s.fetched_at >= %s GROUP BY p.location_id
+    """, (city, fetched - MAX_AGE)))
+    updates = [r for r in rows if r.location_id not in previous or r.measured_at > previous[r.location_id]]
+    if not updates:
+        return "no newer measurements"
+    report["new_readings"] = len(updates)
+    return save(db, "openaq", city, slot, fetched, raw, report, updates)
+
+
 def backup_cities(db, slot):
     # Prepare a backup before OpenAQ readings expire between hourly runs.
     cutoff = datetime.now(UTC) - MAX_AGE + timedelta(hours=1)
     rows = db.execute("""
         SELECT DISTINCT s.city FROM snapshots s
         JOIN openaq_pm25 p ON p.snapshot_id = s.id
-        WHERE s.slot = %s AND p.measured_at < %s
+        WHERE s.slot >= %s AND p.measured_at < %s
           AND NOT EXISTS (
               SELECT 1 FROM snapshots b
-              WHERE b.city = s.city AND b.slot = s.slot AND b.source = 'cpcb'
+              WHERE b.city = s.city AND b.slot = date_trunc('hour', s.slot) AND b.source = 'cpcb'
           )
     """, (slot, cutoff))
     return [city for city, in rows]
@@ -133,14 +164,16 @@ def backup_cities(db, slot):
 def main():
     openaq_key = os.environ.get("OPENAQ_API_KEY")
     cpcb_key = os.environ["DATA_GOV_IN_API_KEY"]
-    slot = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    now = datetime.now(UTC)
+    slot = now.replace(minute=0, second=0, microsecond=0)
     failures = 0
     with client() as session, psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
         pending = pending_batches(db, slot)
         print(slot.isoformat(), len(pending), "pending batches")
 
+        refresh = refresh_cities(db, slot, now)
         stations_by_city = {}
-        if any(kind == "air" for _, kind in pending):
+        if refresh or any(kind == "air" for _, kind in pending):
             try:
                 stations_by_city = discover_stations(session, openaq_key)
             except Exception as exc:
@@ -164,6 +197,15 @@ def main():
             except Exception as exc:
                 print(city, source, "failed", type(exc).__name__)
                 failures += 1
+
+        refresh_slot = slot + timedelta(minutes=20 * (now.minute // 20))
+        for city in refresh:
+            if stations_by_city.get(city):
+                try:
+                    status = refresh_openaq(db, session, city, stations_by_city[city], openaq_key, refresh_slot)
+                    print(city, "OpenAQ refresh", status)
+                except Exception as exc:
+                    print(city, "OpenAQ refresh failed", type(exc).__name__)
 
         for city in backup_cities(db, slot):
             try:

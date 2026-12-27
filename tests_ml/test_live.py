@@ -21,6 +21,15 @@ class LiveTests(unittest.TestCase):
         self.db.execute.side_effect = [Mock(fetchall=lambda: self.air), Mock(fetchall=lambda: self.weather)]
         return read_inputs(self.db, self.now)
 
+    def test_near_expiry_monitor_does_not_expire_a_well_covered_map(self):
+        self.air = [(*row[:-2], 100, None) for row in self.air]
+        self.air.append(("Delhi", 28.6, 77.2, self.now - 2.9 * HOUR, 40, None))
+        self.assertEqual(len(self.inputs()[0]), 5)
+        self.air.append(("Noida", 28.6, 77.4, self.now - 2.8 * HOUR, 40, None))
+        sites, _ = self.inputs()
+        self.assertIn("Noida", sites.city.values)
+        self.assertEqual(len(sites), 6)
+
     def test_exclude_stale_future_and_invalid_locations(self):
         self.air = [("Noida", *row[1:]) for row in self.air]
         self.air.extend([

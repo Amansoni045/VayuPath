@@ -26,15 +26,20 @@ ROUTE_INTERVALS = json.loads(Path(__file__).with_name("route_intervals.json").re
 
 # Keep the CPCB index separate from measured PM2.5.
 AIR = """
-WITH latest AS (
-    SELECT DISTINCT ON (city, source) id, city, source, raw
-    FROM snapshots
+WITH recent AS (
+    SELECT id, city, source, raw, fetched_at FROM snapshots
     WHERE source IN ('openaq','cpcb') AND fetched_at BETWEEN %s AND %s
+), latest AS (
+    SELECT DISTINCT ON (city, source) id, city, source, raw
+    FROM recent WHERE source = 'cpcb'
     ORDER BY city, source, fetched_at DESC
+), monitors AS (
+    SELECT DISTINCT ON (p.location_id) r.city, p.location_id, p.measured_at, p.pm25_ug_m3
+    FROM recent r JOIN openaq_pm25 p ON p.snapshot_id = r.id
+    ORDER BY p.location_id, p.measured_at DESC, r.fetched_at DESC
 )
-SELECT l.city, s.latitude::text, s.longitude::text, p.measured_at, p.pm25_ug_m3, NULL
-FROM latest l JOIN openaq_pm25 p ON p.snapshot_id = l.id
-JOIN openaq_stations s USING (location_id)
+SELECT p.city, s.latitude::text, s.longitude::text, p.measured_at, p.pm25_ug_m3, NULL
+FROM monitors p JOIN openaq_stations s USING (location_id)
 UNION ALL
 SELECT l.city, r->>'latitude', r->>'longitude', a.updated_at, NULL, a.reported_avg
 FROM latest l JOIN cpcb_averages a ON a.snapshot_id = l.id
@@ -61,6 +66,13 @@ def read_inputs(db, now, valid_for=pd.Timedelta(0)):
     stations = locations[locations.observed.between(cutoff, now)]
     primary = stations[stations.last_pm.notna()]
     backup = stations[stations.last_pm.isna()]
+    # One ageing monitor can expire the entire map before the next refresh.
+    if not valid_for and not primary.empty:
+        newest_by_city = primary.groupby("city")["observed"].max()
+        threshold = min(cutoff + HOUR / 3, newest_by_city.min())
+        lasting = primary[primary.observed >= threshold]
+        if (lasting.city == "Delhi").sum() >= 5:
+            primary = lasting
     covered = set(primary.city)
     if (primary.city == "Delhi").sum() < 5:
         covered.discard("Delhi")
