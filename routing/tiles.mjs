@@ -1,4 +1,4 @@
-import { buildGraph, nearestNode } from "./graph.mjs"
+import { addNode, addRoad, buildGraph, nearestNode } from "./graph.mjs"
 import { shortestPath } from "./routes.mjs"
 
 const scale = 20
@@ -27,27 +27,20 @@ function corridor(keys, [a, b]) {
   })
 }
 
-export function mergeTiles(tiles) {
-  const ids = new Map()
-  const nodes = []
-  const roads = []
-  for (const tile of tiles) {
-    for (const key in tile.nodes) {
-      const id = Number(key)
-      if (!ids.has(id)) {
-        ids.set(id, nodes.length)
-        nodes.push(tile.nodes[key])
-      }
-    }
-    for (const [a, b, metres, speed, type, middle, bends] of tile.roads) {
-      roads.push([ids.get(a), ids.get(b), metres, speed, type, middle, bends])
-    }
+function appendTile(graph, ids, tile, layout) {
+  for (const key in tile.nodes) {
+    const id = Number(key)
+    if (!ids.has(id)) ids.set(id, addNode(graph, tile.nodes[key]))
   }
-  return { nodes, roads }
+  for (const [a, b, metres, speed, type, middle, bends] of tile.roads) {
+    addRoad(graph, layout, ids.get(a), ids.get(b), metres, speed, type, middle, bends)
+  }
 }
 
 export async function loadTripGraph(mode, points, layout, keys, readTile, signal) {
-  const loaded = new Map()
+  const graph = buildGraph({ nodes: [], roads: [] }, layout)
+  const ids = new Map()
+  const loaded = new Set()
   let next = corridor(keys, points)
   const maxSpeed = mode === "walk" ? 4.8 : 60
   while (true) {
@@ -55,10 +48,11 @@ export async function loadTripGraph(mode, points, layout, keys, readTile, signal
       signal?.throwIfAborted()
       const batch = next.slice(i, i + 6)
       const tiles = await Promise.all(batch.map(readTile))
-      batch.forEach((key, j) => loaded.set(key, tiles[j]))
+      signal?.throwIfAborted()
+      for (const tile of tiles) appendTile(graph, ids, tile, layout)
+      for (const key of batch) loaded.add(key)
     }
     signal?.throwIfAborted()
-    const graph = buildGraph(mergeTiles(loaded.values()), layout)
     const [from, to] = points.map(point => nearestNode(graph, point))
     if (from === null || to === null || from === to) return graph
 

@@ -1,10 +1,9 @@
 "use client"
 
 import dynamic from "next/dynamic"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { MapPin, Wind, MousePointerClick } from "lucide-react"
 import Delhi from "../components/Delhi"
-import LocationPicker from "../components/LocationPicker"
 import TripForm from "../components/TripForm"
 import { departureOffsets, forecastAt, nearbyRisk } from "../../routing/forecast.mjs"
 import { usePlannerData } from "../lib/usePlannerData"
@@ -12,7 +11,33 @@ import { compareTrip, planTrip, places } from "../lib/planner"
 import Results from "../components/Results"
 import Guide from "../components/Guide"
 
-const TripMap = dynamic(() => import("../components/TripMap"), { ssr: false })
+const LocationPicker = dynamic(() => import("../components/LocationPicker"), { ssr: false })
+const TripMap = dynamic(() => import("../components/TripMap"), {
+  ssr: false,
+  loading: () => <section className="map" id="trip-map" role="status">Loading map…</section>
+})
+
+function PlannerMap({ loading, ...props }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    if (ready) return
+    if (props.picking || window.innerWidth > 800 || !window.IntersectionObserver) {
+      setReady(true)
+      return
+    }
+    if (loading) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setReady(true)
+    })
+    observer.observe(document.getElementById("trip-map"))
+    return () => observer.disconnect()
+  }, [ready, loading, props.picking])
+
+  if (ready) return <TripMap {...props} />
+  return <section className="map" id="trip-map">
+    <button onClick={() => setReady(true)}>Open map</button>
+  </section>
+}
 
 export default function Home() {
   const [mode, setMode] = useState("walk")
@@ -50,8 +75,8 @@ export default function Home() {
   const selected = plan?.options.find(row => row.delay === preview && row.exposure) ?? plan?.best ?? plan?.options[0]
   const forecast = useMemo(() => selected && forecastAt(grids, start + selected.delay, mode),
     [grids, start, selected, mode])
-  const comparison = useMemo(() => forecast ? compareTrip(graph, trip, forecast, preference) : null,
-    [trip, graph, forecast, preference])
+  const comparison = useMemo(() => forecast ? compareTrip(graph, trip, forecast, routes ? preference : 0) : null,
+    [trip, graph, forecast, preference, routes])
 
   function reset() {
     setPreview(null)
@@ -107,7 +132,7 @@ export default function Home() {
                 <button onClick={() => { setReplay(!replay); reset() }}>{replay ? "Return to live" : "Try historical replay"}</button>}
             </div>}
         </aside>
-        <TripMap graph={graph} layout={first?.grid} forecast={forecast} comparison={comparison}
+        <PlannerMap loading={message.startsWith("Loading")} graph={graph} layout={first?.grid} forecast={forecast} comparison={comparison}
           points={points} stops={stops} mode={mode} picking={picking} routes={routes}
           onCancel={() => setPicking(null)} onPick={choose} />
       </div>

@@ -25,6 +25,7 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
     let view
     try {
       view = new maplibregl.Map({
+        pixelRatio: Math.min(window.devicePixelRatio, 2),
         container: container.current, center: [77.22, 28.62], zoom: 12,
         attributionControl: { compact: true }, style: mapStyle, minZoom: 7, maxZoom: 17
       })
@@ -55,12 +56,23 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
       addLayers(view)
       setMap(view)
     })
-    view.on("mousemove", event => setHover(event.lngLat.toArray()))
-    view.on("mouseout", () => setHover(null))
     return () => {
       view.remove()
     }
   }, [])
+
+  useEffect(() => {
+    if (!map || !showAir) return
+    const move = event => setHover(event.lngLat.toArray())
+    const clear = () => setHover(null)
+    map.on("mousemove", move)
+    map.on("mouseout", clear)
+    return () => {
+      map.off("mousemove", move)
+      map.off("mouseout", clear)
+      clear()
+    }
+  }, [map, showAir])
 
   useEffect(() => {
     if (!map) return
@@ -199,7 +211,7 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
             {i ? "Set destination" : "Set start"}
           </button>)}</div>}
     </div> : (picking || error) ? <div className="hint"><MapPin size={16} />
-      {error || (picking.index === 1 ? "Tap your destination" : "Tap your starting point")}
+      {error || (!map ? "Loading map…" : picking.index === 1 ? "Tap your destination" : "Tap your starting point")}
       {picking && <button onClick={cancel} aria-label="Cancel selection"><X size={16} /></button>}
     </div> : comparison && <div className="duration">
 

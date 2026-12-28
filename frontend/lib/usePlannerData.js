@@ -1,5 +1,5 @@
 import { tripGraph } from "./roads"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { activeForecast } from "../../routing/forecast.mjs"
 
 const dataUrl = process.env.NEXT_PUBLIC_DATA_URL || "https://amansoni045.github.io/VayuPath/data"
@@ -28,19 +28,29 @@ export function usePlannerData(mode, replay, points) {
     const controller = new AbortController()
     const { signal } = controller
     let timer
+    let pending = false
+    let nextCheck = 0
     function tick() {
       clearTimeout(timer)
       if (document.hidden) return
-      refresh()
+      const now = Date.now()
+      setNow(now)
+      if (!pending && now >= nextCheck) refresh()
       if (!replay) timer = setTimeout(tick, 60000 - Date.now() % 60000)
     }
 
     async function refresh() {
-      setNow(Date.now())
+      pending = true
       try {
         const data = await readData(replay ? "forecasts" : "live", signal)
         if (signal.aborted) return
-        if (!replay && !activeForecast(data)) throw new Error("Expired forecast")
+        const current = replay ? data : activeForecast(data)
+        if (!current) throw new Error("Expired forecast")
+        nextCheck = replay ? Infinity : Math.min(
+          (Math.floor(Date.now() / 60000) + 5) * 60000,
+          Date.parse(current[0].issue_utc) + 3600000,
+          ...current.map(grid => Date.parse(grid.expires_utc))
+        )
         setBundle(previous => {
           if (previous?.replay === replay && previous.data[0].issue_utc > data[0].issue_utc) return previous
           return { replay, data }
@@ -48,7 +58,10 @@ export function usePlannerData(mode, replay, points) {
         setNow(Date.now())
         setForecastError(false)
       } catch {
+        nextCheck = (Math.floor(Date.now() / 60000) + 1) * 60000
         if (!signal.aborted) setForecastError(true)
+      } finally {
+        pending = false
       }
     }
     setForecastError(false)
@@ -64,7 +77,7 @@ export function usePlannerData(mode, replay, points) {
   }, [replay])
 
   const data = bundle?.replay === replay ? bundle.data : null
-  const grids = replay ? data : activeForecast(data, now)
+  const grids = useMemo(() => replay ? data : activeForecast(data, now), [data, replay, now])
   const first = grids?.[0]
   useEffect(() => {
     if (replay || !first) return
@@ -76,10 +89,11 @@ export function usePlannerData(mode, replay, points) {
 
   const layout = JSON.stringify(first?.grid)
   useEffect(() => {
+    setRoads(null)
+    setRoadError(false)
     if (!layout) return
     const controller = new AbortController()
     const { signal } = controller
-    setRoadError(false)
     tripGraph(mode, points, JSON.parse(layout), signal)
       .then(graph => {
         if (!signal.aborted) setRoads({ mode, points, layout, graph })

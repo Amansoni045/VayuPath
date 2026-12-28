@@ -2,21 +2,31 @@ import { buildGraph, nearestNode } from "../../routing/graph.mjs"
 import { loadTripGraph, nearbyKeys } from "../../routing/tiles.mjs"
 
 const base = process.env.NEXT_PUBLIC_ROADS_URL + "/"
-const cache = new Map()
+const manifests = new Map()
+const roadTiles = new Map()
 
 async function download(name) {
   const response = await fetch(base + name, { signal: AbortSignal.timeout(30000) })
   if (!response.ok) throw new Error("Road data unavailable")
   if (name.endsWith(".json")) return response.json()
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  if (bytes[0] !== 31) return JSON.parse(new TextDecoder().decode(bytes))
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))
-  return new Response(stream).json()
+  return new Uint8Array(await response.arrayBuffer())
 }
 
-function cached(name) {
+async function readTile(name) {
+  const bytes = await cached(roadTiles, name)
+  try {
+    if (bytes[0] !== 31) return JSON.parse(new TextDecoder().decode(bytes))
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))
+    return await new Response(stream).json()
+  } catch (error) {
+    roadTiles.delete(name)
+    throw error
+  }
+}
+
+function cached(cache, name) {
   if (!cache.has(name)) {
-    if (cache.size >= 16) cache.delete(cache.keys().next().value)
+    if (cache.size >= 32) cache.delete(cache.keys().next().value)
     cache.set(name, download(name).catch(error => {
       cache.delete(name)
       throw error
@@ -26,8 +36,8 @@ function cached(name) {
 }
 
 async function tiles(mode) {
-  const { keys, version } = await cached(mode + ".json")
-  return { keys, read: key => cached(version + "-" + key + ".json.gz") }
+  const { keys, version } = await cached(manifests, mode + ".json")
+  return { keys, read: key => readTile(version + "-" + key + ".json.gz") }
 }
 
 export async function tripGraph(mode, points, layout, signal) {

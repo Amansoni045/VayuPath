@@ -26,7 +26,7 @@ export function hourlyForecast(grids, offset) {
   return forecastAt(grids, offset * 60)
 }
 
-export function forecastAt(grids, minutes, mode) {
+export function forecastAt(grids, minutes, mode, indices) {
   if (!Number.isInteger(minutes) || minutes < 0 || minutes >= 720) {
     throw new Error("Departure outside the 12-hour forecast window")
   }
@@ -37,16 +37,18 @@ export function forecastAt(grids, minutes, mode) {
   const left = [...grids].reverse().find(grid => grid.horizon_hours <= hour)
   if (!left || !right) throw new Error("Missing forecast horizon")
   const interpolated = left !== right
-  const cells = left.cells.map((_, index) => {
+  const fraction = interpolated ? (hour - left.horizon_hours) / (right.horizon_hours - left.horizon_hours) : 0
+  function estimateCell(index) {
     const a = reading(left, index)
     if (!interpolated) return a
     const b = reading(right, index)
     if (!a || !b) return null
-    const fraction = (hour - left.horizon_hours) / (right.horizon_hours - left.horizon_hours)
     const result = {}
     for (const key of Object.keys(a)) result[key] = a[key] + fraction * (b[key] - a[key])
     return result
-  })
+  }
+  const cells = []
+  for (const index of indices ?? left.cells.keys()) cells[index] = estimateCell(index)
   const departure = new Date(Date.parse(left.issue_utc) + offset * 3600000)
   const threshold = left.severe?.threshold ?? 250
   const first = grids[0]
@@ -122,11 +124,12 @@ export function departureOptions(route, grids, startMinutes = 0, flexibility = "
   }
   const step = flexibility === "all" ? 60 : 30
   const limit = flexibility === "all" ? 660 : flexibility
+  const routeCells = new Set(route.edges.map(edge => edge.cell))
   const options = []
   for (let delay = 0; delay <= limit; delay += step) {
     const minutes = startMinutes + delay
     if (minutes >= 720) break
-    const forecast = forecastAt(grids, minutes, mode)
+    const forecast = forecastAt(grids, minutes, mode, routeCells)
     const { departure, interpolated } = forecast
     const alert = pollutionAlert(route, forecast)
     options.push({ departure, interpolated, delay, alert, exposure: exposure(route, forecast) })

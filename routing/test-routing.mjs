@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { nearbyRisk, chanceLabel, cellIndex, departureOffsets, departureOptions, hourlyForecast, forecastAt, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
+import { exposure, nearbyRisk, chanceLabel, cellIndex, departureOffsets, departureOptions, hourlyForecast, forecastAt, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
 import { buildGraph, nearestNode } from "./graph.mjs"
 import { MinQueue } from "./queue.mjs"
 import { compareRoutes } from "./routes.mjs"
@@ -373,4 +373,37 @@ test("delayed risk expires even while the forecast hour is active", () => {
   const grid = { mode: "live", severe: { threshold: 250, windows: [{ start, end, stations }] } }
   assert.equal(nearbyRisk(grid, nodes[0], new Date(start)).delay, 2)
   assert.equal(nearbyRisk(grid, nodes[0], new Date(expires)), null)
+})
+
+test("route-only forecasts match the full map at every departure", () => {
+  const data = grids()
+  const route = { edges: [graph.outgoing[0][1], graph.outgoing[1][0]], minutes: 3 }
+  const { options } = departureOptions(route, data, 17, "all", "walk")
+  for (const option of options) {
+    const full = forecastAt(data, 17 + option.delay, "walk")
+    assert.deepEqual(option.exposure, exposure(route, full))
+    assert.equal(option.alert, pollutionAlert(route, full))
+  }
+})
+
+test("cancelled downloads stop before parsing a stale trip", async () => {
+  const controller = new AbortController()
+  const read = () => {
+    controller.abort()
+    return null
+  }
+  await assert.rejects(loadTripGraph("walk", nodes.slice(0, 2), layout,
+    [tileKey(nodes[0])], read, controller.signal), { name: "AbortError" })
+})
+
+test("invalid road endpoints and negative speed cannot enter a graph", () => {
+  const broken = road => buildGraph({ nodes, roads: [road] }, layout)
+  assert.throws(() => broken([0, 9, 10, 30]), /Missing road node/)
+  assert.throws(() => broken([0, 1, -10, -30]), /Invalid road time/)
+})
+
+test("a trip entirely outside coverage loads no road tiles", async () => {
+  const outside = [[72, 21], [72.01, 21]]
+  const empty = await loadTripGraph("drive", outside, layout, [tileKey(nodes[0])], () => assert.fail())
+  assert.equal(nearestNode(empty, outside[0]), null)
 })

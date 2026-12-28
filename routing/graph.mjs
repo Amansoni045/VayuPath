@@ -2,21 +2,29 @@ import { cellIndex } from "./forecast.mjs"
 
 const bucketSize = 0.01
 
+export function addNode(graph, point) {
+  const [lon, lat] = point
+  const id = graph.nodes.length
+  const key = [Math.floor(lon / bucketSize), Math.floor(lat / bucketSize)].join(",")
+  if (!graph.buckets.has(key)) graph.buckets.set(key, [])
+  graph.buckets.get(key).push(id)
+  graph.nodes.push(point)
+  graph.outgoing.push([])
+  return id
+}
+
+export function addRoad(graph, layout, from, to, metres, kmh, highway, middle, bends) {
+  if (!graph.nodes[from] || !graph.nodes[to]) throw new Error("Missing road node")
+  const minutes = metres * 0.06 / kmh
+  if (!Number.isFinite(minutes) || minutes <= 0 || kmh <= 0) throw new Error("Invalid road time")
+  graph.outgoing[from].push({ from, to, metres, minutes, highway, bends, cell: cellIndex(layout, middle) })
+}
+
 export function buildGraph(network, layout) {
-  const { nodes, roads } = network
-  const outgoing = nodes.map(() => [])
-  const buckets = new Map()
-  nodes.forEach(([lon, lat], id) => {
-    const key = [Math.floor(lon / bucketSize), Math.floor(lat / bucketSize)].join(",")
-    if (!buckets.has(key)) buckets.set(key, [])
-    buckets.get(key).push(id)
-  })
-  for (const [from, to, metres, kmh, highway, middle, bends] of roads) {
-    const minutes = metres * 0.06 / kmh
-    if (!Number.isFinite(minutes) || minutes <= 0) throw new Error("Invalid road time")
-    outgoing[from].push({ from, to, metres, minutes, highway, bends, cell: cellIndex(layout, middle) })
-  }
-  return { nodes, outgoing, buckets }
+  const graph = { nodes: [], outgoing: [], buckets: new Map() }
+  for (const point of network.nodes) addNode(graph, point)
+  for (const road of network.roads) addRoad(graph, layout, ...road)
+  return graph
 }
 
 export function nearestNode(graph, [lon, lat]) {
