@@ -52,3 +52,23 @@ Apply [the tracking table](../sql/live_accuracy.sql) once when provisioning Neon
 - Coverage is the fraction of verified hourly PM₂.₅ averages inside the inclusive station bounds. The live one-hour quantile model and its OpenAQ calibration supply these bounds alongside each risk forecast. This measures station intervals, not interpolated map cells or personal exposure.
 - The website displays a probability or an already severe reading. Brier scores use only probabilities. Missed and unmatched episodes simulate the frozen neighbour warning rule, not actual notifications. Count each event once using three clear hours to rearm. Gaps, model changes within a single-model series and the 30-day boundary can split events.
 - Match OpenAQ hourly records by sensor and exact period after at least eight hours from the end. Check up to 15 sensors per run, retry missing observations for seven days, and exclude incomplete, flagged, conflicting and flat readings. Missing observations remain unverified. January 2027 IST is excluded from scoring.
+
+## Automated monitoring
+
+[Monitor VayuPath](../.github/workflows/monitor.yml) runs after the collector finishes on main and independently at minute 53 UTC each hour. Its [run summaries](https://github.com/Amansoni045/VayuPath/actions/workflows/monitor.yml) show OK, Alert or Waiting. Run `python -m vayupath.ml.monitor` for read-only Neon checks locally.
+
+The workflow uses its repository token to open one public GitHub issue per failing check, update it if the details change and close it after recovery. Waiting never resolves an alert. Issues contain aggregate results and a workflow link. No extra API key is needed. GitHub notification delivery depends on the user's settings. Both workflows rely on GitHub Actions, so a platform outage can delay alerts.
+
+| Check | Initial operational trigger |
+| --- | --- |
+| Collector | Latest completed run failed or no successful start in two hours |
+| Public forecast | Invalid, unreachable or expired, including standby |
+| Inputs | Any city lacks an OpenAQ measurement or usable weather update within three hours |
+| Station risk | No new publication in three hours |
+| Input or prediction drift | Population stability index of at least 0.25 for measured PM₂.₅ or predicted probabilities, last seven days versus preceding 21 days |
+| Interval coverage | Below 70% against the 80% target |
+| Probability error | Brier score increases by both 25% and 0.01 over the preceding 21 days |
+| Misses and false alarms | More than 20% missed among at least 20 severe episodes, or over 70% unmatched among at least 30 alert episodes |
+| Missing observations | Less than half the mature predictions have verified labels |
+
+Fresh and fallback series are checked separately. Each comparison window needs at least 200 station-hours across 24 distinct timestamps. Accuracy uses the latest seven days ending 24 hours ago to allow delayed labels. The January 2027 holdout is excluded. These limits are monitoring defaults, not model decision thresholds. Seasonal shifts can change distributions without reducing accuracy. Inspect the underlying data before retraining.

@@ -96,3 +96,5 @@ The [routing walkthrough](docs/04-routing.md) covers browser Dijkstra, a time ve
 The [live planner](docs/05-frontend.md) shows the chance of severe PM₂.₅ at a nearby station. [Station risk](vayupath/ml/live_risk.py) uses separate calibrated models for one-hour and two-hour reporting delays. [Training](vayupath/ml/train_risk.py) writes candidates outside the application. The [accuracy job](vayupath/ml/live_accuracy.py) checks published station intervals and simulated warning episodes against verified OpenAQ readings. See [evaluation and setup](docs/08-episodes.md).
 
 Earlier [spike experiments](docs/06-spikes.md) and [severe classifier comparisons](docs/07-severe.md) document how the model was chosen.
+
+[Automated monitoring](docs/08-episodes.md#automated-monitoring) checks model drift, forecast errors, source freshness and pipeline health. See the [latest checks](https://github.com/Amansoni045/VayuPath/actions/workflows/monitor.yml).
