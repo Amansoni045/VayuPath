@@ -87,12 +87,20 @@ jobs:
         run: |
           mkdir -p frontend/out/data
           cp routing/data/{forecasts,live}.json.gz frontend/out/data/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: station-forecasts
+          path: routing/data/live.json.gz
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-pages-artifact@v4
         with:
           path: frontend/out
           retention-days: 1
 
   deploy:
+    outputs:
+      published: ${{ steps.timestamp.outputs.published }}
     needs: forecast
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -105,3 +113,30 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - id: timestamp
+        run: echo "published=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+
+  accuracy:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-live.txt
+      - run: python -m pip install -r requirements-live.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: station-forecasts
+          path: routing/data
+      - name: Record deployed predictions and score completed hours
+        run: python -m vayupath.ml.live_accuracy
+        env:
+          PUBLISHED_AT: ${{ needs.deploy.outputs.published }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}

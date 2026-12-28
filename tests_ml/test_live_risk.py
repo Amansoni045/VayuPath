@@ -9,7 +9,7 @@ from vayupath.ml.live_risk import HOUR, station_risk, station_inputs, UNITS
 class RiskTests(unittest.TestCase):
     def setUp(self):
         self.issue = pd.Timestamp("2026-12-28T11:30Z")
-        self.rows = [(i, str(i), "Delhi", 28.6, 77 + i / 100, self.issue - h * HOUR, 250 - i)
+        self.rows = [(i, str(i), "Delhi", 28.6, 77 + i / 100, self.issue - h * HOUR, 250 - i, 100 + i)
                      for i in range(12) for h in range(1, 5)]
         self.db = Mock()
         self.db.execute.return_value.fetchall.return_value = self.rows

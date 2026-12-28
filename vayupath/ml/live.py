@@ -164,7 +164,7 @@ def refresh():
         windows = []
         for start in (hour, hour + HOUR):
             try:
-                risk = station_risk(db, start, issue)
+                risk = station_risk(db, start, issue, track=True)
                 if risk and risk["stations"]:
                     windows.append(risk)
                     print("Severe risk", start, len(risk["stations"]), "stations, delay", risk["stations"][0]["delay"])

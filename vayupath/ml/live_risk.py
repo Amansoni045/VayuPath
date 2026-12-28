@@ -18,7 +18,7 @@ from .weather import UNITS, URL
 ROOT = Path(__file__).parent
 HISTORY = """
 SELECT DISTINCT ON (p.location_id, measured_at)
-       p.location_id, station, s.city, latitude, longitude, measured_at, pm25_ug_m3
+       p.location_id, station, s.city, latitude, longitude, measured_at, pm25_ug_m3, p.sensor_id
 FROM openaq_pm25 p JOIN snapshots b ON b.id = p.snapshot_id
 JOIN openaq_stations s ON s.location_id = p.location_id
 WHERE b.fetched_at BETWEEN %s AND %s AND measured_at BETWEEN %s AND %s
@@ -34,7 +34,7 @@ def station_inputs(db, issue, now):
     if not rows:
         return pd.DataFrame()
     frame = pd.DataFrame(rows, columns=["location_id", "station", "city", "latitude",
-                                        "longitude", "time", "pm25_ug_m3"])
+                                        "longitude", "time", "pm25_ug_m3", "sensor_id"])
     frame["end"] = (frame.time - HOUR / 2).dt.ceil("h") + HOUR / 2
     frame = frame[frame.end - frame.time <= HOUR / 2].sort_values("time")
     frame = frame.drop_duplicates(["location_id", "end"], keep="last")
@@ -53,6 +53,8 @@ def station_inputs(db, issue, now):
             break
     else:
         return pd.DataFrame()
+    from .regional_history import nearby_changes
+    sites["nearby"] = nearby_changes(history, meta).loc[end]
     sites["delay"] = delay
     sites["issue"] = issue
     sites["target_end"] = issue + HOUR
@@ -87,22 +89,46 @@ def probabilities(sites, weather):
     inputs = sites.join(weather_features(sites, weather, 1))[model.feature_name()]
     inputs = inputs.dropna(subset=["temperature_2m", "surface_pressure", "wind_east", "wind_north"])
     if inputs.empty:
-        return pd.Series(dtype=float)
+        return pd.Series(dtype=float), pd.Series(dtype=float)
     logits = model.predict(inputs, raw_score=True, validate_features=True, num_threads=2)
     params = json.loads((ROOT / f"risk_calibration{suffix}.json").read_text())
     x = calibration_inputs(inputs.assign(logit=logits))
     x = x.fillna(dict(zip(x.columns, params["fill"])))
-    return expit(x @ np.asarray(params["weights"]) + params["intercept"])
+    probability = expit(x @ np.asarray(params["weights"]) + params["intercept"])
+    return probability, pd.Series(logits, index=inputs.index)
 
 
-def station_risk(db, issue, now):
+def station_intervals(sites, weather):
+    from .episodes import neighbour_alerts
+    from .live_calibration import calibrate
+    from .live_model import features, predict
+    from .regional import warnings
+
+    rows = sites.rename(columns={"pm": "last_pm", "regional": "region", "probability": "calibrated"})
+    rows["cpcb_avg"] = np.nan
+    x = features(rows, rows.target_end, weather_features(rows, weather, 1))
+    rows[["lower", "estimate", "upper"]] = calibrate(predict(x, 1), rows, 1)
+    rows["neighbours"] = warnings(rows, False, True)
+    rows["warning"] = neighbour_alerts(rows)
+    return rows
+
+
+def station_risk(db, issue, now, track=False):
     sites = station_inputs(db, issue, now)
     if sites.empty:
         return None
-    eligible = sites[sites.pm < HIGH_PM]
+    eligible = sites[sites.pm < HIGH_PM].copy()
     sites["probability"] = np.nan
+    sites["logit"] = np.nan
+    weather = previous_weather(issue) if not eligible.empty or track else None
     if not eligible.empty:
-        sites["probability"] = probabilities(eligible, previous_weather(issue))
+        sites["probability"], sites["logit"] = probabilities(eligible, weather)
+    intervals = None
+    if track:
+        try:
+            intervals = station_intervals(sites, weather)
+        except Exception as error:
+            print("Station interval tracking unavailable", type(error).__name__)
     stations = []
     for row in sites.itertuples():
         station = dict(name=row.station, point=[row.longitude, row.latitude],
@@ -114,5 +140,10 @@ def station_risk(db, issue, now):
             station["probability"] = row.probability
         else:
             continue
+        if intervals is not None:
+            bounds = intervals.loc[row.Index]
+            station.update(location_id=int(row.Index), sensor_id=int(row.sensor_id), last_pm=row.pm,
+                           lower=round(bounds.lower, 2), upper=round(bounds.upper, 2),
+                           warning=bool(bounds.warning))
         stations.append(station)
     return dict(start=issue.isoformat(), end=(issue + HOUR).isoformat(), stations=stations)
