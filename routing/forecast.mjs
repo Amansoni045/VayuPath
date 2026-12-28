@@ -52,7 +52,8 @@ export function forecastAt(grids, minutes, mode) {
   const first = grids[0]
   const factors = first.mode === "live" && minutes % 60 === 0 ? first.route_factors?.[mode] : null
   const factor = factors?.[minutes === 0 ? 0 : 1] ?? 1
-  return { departure, interpolated, cells, threshold, factor }
+  const persistence = first.mode === "live" && minutes < 60 ? first.severe?.persistence : undefined
+  return { departure, interpolated, cells, threshold, factor, persistence }
 }
 
 export function departureOffsets(first, issueMinute, includeHourly) {
@@ -79,6 +80,7 @@ export function forecastAge(issue, now = Date.now()) {
 export function pollutionAlert(route, forecast) {
   let peak = 0
   let upper = 0
+  let persistent = false
   let missing = false
   for (const edge of route.edges) {
     const air = forecast.cells[edge.cell]
@@ -86,11 +88,14 @@ export function pollutionAlert(route, forecast) {
       missing = true
       continue
     }
+    const expiry = forecast.persistence?.[edge.cell]
+    if (expiry && forecast.departure <= Date.parse(expiry)) persistent = true
     peak = Math.max(peak, air.estimate)
     upper = Math.max(upper, air.upper)
   }
   const threshold = forecast.threshold
   if (peak >= threshold) return "Severe PM₂.₅ forecast · Peak " + Math.round(peak) + " µg/m³"
+  if (persistent) return "Recent severe PM₂.₅ reading along this route · High levels may persist"
   if (upper >= threshold) return "Possible severe PM₂.₅ · Forecast range reaches " + threshold + " µg/m³"
   if (missing) return "Incomplete pollution coverage"
   return ""

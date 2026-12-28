@@ -40,3 +40,15 @@ class ScheduleTests(unittest.TestCase):
         ]
         self.assertEqual(refresh_cities(db, slot, slot), [])
         self.assertEqual(refresh_cities(db, slot, now), ["Delhi", "Noida"])
+
+    def test_refresh_after_ninety_minutes_in_new_bucket(self):
+        db = Mock()
+        slot = datetime(2026, 1, 1, 11, tzinfo=UTC)
+        now = slot + timedelta(minutes=41)
+        db.execute.return_value = [
+            ("Delhi", slot, now - timedelta(minutes=91)),
+            ("Noida", slot, now - timedelta(minutes=90)),
+            ("Ghaziabad", now - timedelta(minutes=12), now - timedelta(hours=2)),
+        ]
+        self.assertEqual(refresh_cities(db, slot, now), ["Delhi"])
+        self.assertEqual(db.execute.call_args.args[1][-1], slot + timedelta(minutes=40))

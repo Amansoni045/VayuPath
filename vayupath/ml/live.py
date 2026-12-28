@@ -36,6 +36,7 @@ WITH recent AS (
 ), monitors AS (
     SELECT DISTINCT ON (p.location_id) r.city, p.location_id, p.measured_at, p.pm25_ug_m3
     FROM recent r JOIN openaq_pm25 p ON p.snapshot_id = r.id
+    WHERE p.measured_at <= r.fetched_at
     ORDER BY p.location_id, p.measured_at DESC, r.fetched_at DESC
 )
 SELECT p.city, s.latitude::text, s.longitude::text, p.measured_at, p.pm25_ug_m3, NULL
@@ -88,6 +89,19 @@ def read_inputs(db, now, valid_for=pd.Timedelta(0)):
     return stations, pd.DataFrame(weather, columns=["city", "valid", "fetched", "values"])
 
 
+def severe_cells(sites, layout):
+    west, south = layout["origin_lon_lat"]
+    dx, dy = layout["step_lon_lat"]
+    warnings = {}
+    for site in sites[sites.last_pm >= HIGH_PM].itertuples():
+        x = int(np.floor((site.longitude - west) / dx + 0.5))
+        y = int(np.floor((site.latitude - south) / dy + 0.5))
+        if 0 <= x < layout["width"] and 0 <= y < layout["height"]:
+            cell = y * layout["width"] + x
+            warnings[cell] = (site.observed + MAX_AGE).isoformat()
+    return warnings
+
+
 def build_grid(stations, weather, issue, horizon):
     end = issue + horizon * HOUR
     valid = (end - HOUR / 2).floor("h")
@@ -111,13 +125,16 @@ def build_grid(stations, weather, issue, horizon):
             cells.append([round(v, 2) for v in (row.estimate, row.lower, row.upper, row.nearest_km)])
     oldest = min(sites.fetched.min(), sites.observed.min()) if sites.observed.notna().any() else sites.fetched.min()
     source = "openaq" if sites.last_pm.notna().any() else "weather"
+    severe = {"threshold": HIGH_PM}
+    if horizon == 1:
+        severe["persistence"] = severe_cells(sites.sort_values("observed"), layout)
     return {
         "route_factors": None if cpcb_count else ROUTE_INTERVALS[source],
         "mode": "live", "issue_utc": issue.isoformat(), "horizon_hours": horizon,
         "expires_utc": (oldest + MAX_AGE).isoformat(), "oldest_input_utc": oldest.isoformat(),
         "monitors": len(sites), "pm_inputs": int(sites.last_pm.count()),
         "cpcb_inputs": cpcb_count,
-        "grid": layout, "cells": cells, "severe": {"threshold": HIGH_PM},
+        "grid": layout, "cells": cells, "severe": severe,
     }
 
 

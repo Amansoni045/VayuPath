@@ -115,16 +115,26 @@ def pending_batches(db, slot):
     return pending
 
 
+def refresh_bucket(slot, now):
+    return slot + timedelta(minutes=20 * (now.minute // 20))
+
+
 def refresh_cities(db, slot, now):
     if now < slot + timedelta(minutes=20):
         return []
     rows = db.execute("""
-        SELECT s.city, max(s.fetched_at), min(p.measured_at)
-        FROM snapshots s LEFT JOIN openaq_pm25 p ON p.snapshot_id = s.id
-        WHERE s.slot >= %s AND s.slot <= %s AND s.source IN ('openaq','cpcb')
-        GROUP BY s.city
-    """, (slot, now))
-    cutoff = now - MAX_AGE + timedelta(hours=1)
+        WITH latest AS (
+            SELECT s.city, p.location_id, max(s.fetched_at) AS fetched,
+                   max(p.measured_at) AS measured, max(s.slot) AS last_slot
+            FROM snapshots s LEFT JOIN openaq_pm25 p ON p.snapshot_id = s.id
+            WHERE s.slot BETWEEN %s AND %s AND s.source IN ('openaq','cpcb')
+            GROUP BY s.city, p.location_id
+        )
+        SELECT city, max(fetched), min(measured)
+        FROM latest GROUP BY city
+        HAVING max(last_slot) < %s
+    """, (slot, now, refresh_bucket(slot, now)))
+    cutoff = now - timedelta(minutes=90)
     return [city for city, fetched, oldest in rows
             if city in CITIES and now - fetched >= timedelta(minutes=15)
             and (oldest is None or oldest < cutoff)]
@@ -198,7 +208,7 @@ def main():
                 print(city, source, "failed", type(exc).__name__)
                 failures += 1
 
-        refresh_slot = slot + timedelta(minutes=20 * (now.minute // 20))
+        refresh_slot = refresh_bucket(slot, now)
         for city in refresh:
             if stations_by_city.get(city):
                 try:

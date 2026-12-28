@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { cellIndex, departureOffsets, departureOptions, hourlyForecast, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
+import { cellIndex, departureOffsets, departureOptions, hourlyForecast, forecastAt, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
 import { buildGraph, nearestNode } from "./graph.mjs"
 import { MinQueue } from "./queue.mjs"
 import { compareRoutes } from "./routes.mjs"
@@ -323,4 +323,19 @@ test("missing tiles fail explicitly and cancelled trips stop loading", async () 
   const args = ["walk",nodes.slice(0,2),layout,[key]]
   await assert.rejects(loadTripGraph(...args, () => Promise.reject(new Error("offline"))), /offline/)
   await assert.rejects(loadTripGraph(...args, () => assert.fail(), AbortSignal.abort()), {name:"AbortError"})
+})
+
+test("recent severe readings only warn for matching live cells before expiry in the first hour", () => {
+  const data = grids()
+  const path = { edges: [{ cell: 1 }] }
+  data[0].severe.persistence = { 1: "2026-11-21T18:00:00Z" }
+  const alert = minutes => pollutionAlert(path, forecastAt(data, minutes))
+  assert.equal(alert(0), "")
+  data[0].mode = "live"
+  assert.match(alert(20), /may persist/)
+  assert.equal(alert(31), "")
+  data[0].severe.persistence[1] = "2026-11-21T20:00:00Z"
+  assert.equal(alert(60), "")
+  assert.equal(forecastAt(data, 0).cells[1].estimate, 50)
+  assert.match(pollutionAlert({ edges: [{ cell: 0 }] }, forecastAt(data, 0)), /^Possible/)
 })
