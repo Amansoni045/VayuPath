@@ -314,3 +314,4 @@ dialog::backdrop {background:#091f2866;backdrop-filter:blur(5px)}
 .stationRisk strong {font-size:26px;letter-spacing:-1px;font-variant-numeric:tabular-nums}
 .stationRisk p,.stationRisk small {display:block;font-size:12px;line-height:1.45;margin-top:3px}
 .stationRisk.measured {background:#fff5e7;border-color:#f5d6b0;color:#8a4616}
+.riskMissing {color:#52656a;font-size:12px;margin:0 0 12px;line-height:1.45}

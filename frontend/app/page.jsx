@@ -98,7 +98,7 @@ export default function Home() {
         flexibility={flexibility} setFlexibility={value => { setFlexibility(value); reset() }} />
       <div className="workspace">
         <aside id="options">
-          {comparison ? <Results risk={nearbyRisk(first, points[0], selected.departure)} trip={trip} comparison={comparison} selected={selected} forecast={forecast}
+          {comparison ? <Results live={!replay} risk={nearbyRisk(first, points[0], selected.departure)} trip={trip} comparison={comparison} selected={selected} forecast={forecast}
             preference={preference} onPreference={setPreference} preview={setPreview}
             routes={routes} setRoutes={setRoutes} now={start === age && !replay} /> :
             <div className="notice" role="status"><Wind size={32}/><p>{message || trip?.error}</p>

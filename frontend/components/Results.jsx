@@ -82,13 +82,16 @@ function Times({ plan, preview, selected, now, minutes }) {
   </>
 }
 
-export default function Results({ risk, trip, comparison, selected, forecast, preference, onPreference, preview, routes, setRoutes, now }) {
+export default function Results({ live, risk, trip, comparison, selected, forecast, preference, onPreference, preview, routes, setRoutes, now }) {
   return <>
     <div className="tabs">
       <button aria-pressed={!routes} onClick={() => setRoutes(false)}><Clock3 size={17} />Departure times</button>
       <button aria-pressed={routes} onClick={() => setRoutes(true)}><GitCompareArrows size={17} />Compare routes</button>
     </div>
     {risk && <StationRisk risk={risk} />}
+    {live && !risk && <p className="riskMissing" role="status">
+      No severe pollution probability available near your start for {clock(selected.departure)}.
+    </p>}
     {selected.alert && <p role="status" className="warning"><AlertTriangle size={17}/>Route · {selected.alert}</p>}
     {routes ? <Routes {...{ comparison, forecast, preference, onPreference }} /> :
       <Times plan={trip.plan} minutes={trip.path.minutes} {...{ selected, preview, now }} />}

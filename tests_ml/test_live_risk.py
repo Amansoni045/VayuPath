@@ -27,6 +27,13 @@ class RiskTests(unittest.TestCase):
         self.assertEqual(x.loc[1, "growth"], 0)
         self.assertEqual(x.loc[1, "hour"], 17)
 
+    def test_late_delivery_keeps_original_measurement_cutoff(self):
+        now = self.issue + HOUR / 4
+        station_inputs(self.db, self.issue, now)
+        params = self.db.execute.call_args.args[1]
+        self.assertEqual(params[1], now)
+        self.assertEqual(params[3], self.issue - HOUR)
+
     @patch("vayupath.ml.live_risk.previous_weather")
     def test_measured_severe_is_not_an_onset_probability(self, weather):
         keys = pd.MultiIndex.from_tuples([("Delhi", self.issue + HOUR / 2)])

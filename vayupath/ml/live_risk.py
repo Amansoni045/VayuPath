@@ -29,7 +29,7 @@ ORDER BY p.location_id, measured_at, b.fetched_at DESC
 def station_inputs(db, issue, now):
     observed = issue - HOUR
     start = observed - 6 * HOUR
-    rows = db.execute(HISTORY, (start, min(issue, now), start, observed)).fetchall()
+    rows = db.execute(HISTORY, (start, now, start, observed)).fetchall()
     if not rows:
         return pd.DataFrame()
     frame = pd.DataFrame(rows, columns=["location_id", "station", "city", "latitude",
