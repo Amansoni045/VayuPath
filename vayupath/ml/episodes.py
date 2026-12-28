@@ -1,12 +1,15 @@
 """Replay per-station warning episodes without altering hourly forecasts."""
 
+from pathlib import Path
+
 import pandas as pd
 from scipy.special import expit
 
-from .alert_filter import OUTPUT, HIGH_PM, filter_alerts, load_scores
+from .alert_filter import filter_alerts, guarded, refine
+from .evaluation import HIGH_PM
 from .features import HOUR
-from .freshness import refine
-from .winter_calibration import guarded
+
+OUTPUT = Path("data/winter_weights")
 
 CLEAR_HOURS = 3
 
@@ -106,6 +109,14 @@ def event_metrics(data):
                 start_warning=int((starts & data.warning).sum()),
                 start_notification=int((starts & data.notify).sum()),
                 start_missed=int((starts & ~data.warning).sum()))
+
+
+def load_scores(names):
+    rows = pd.concat([pd.read_csv(OUTPUT / f"{name}_calibrated.csv",
+                                  parse_dates=["issue", "target_end"]) for name in names], ignore_index=True)
+    if rows.duplicated(["location_id", "issue"]).any():
+        raise ValueError("Duplicate station-hour")
+    return rows
 
 
 def run():

@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 
 from .features import neighbour_mean
+from .spatial import K, MAX_DISTANCE_KM, xy
 
 
 def signals(history, meta):
@@ -28,3 +29,23 @@ def calibration_inputs(rows):
     x["sin"] = np.sin(rows.hour * np.pi / 12)
     x["cos"] = np.cos(rows.hour * np.pi / 12)
     return x
+
+
+def nearby_changes(history, meta):
+    previous = history.shift()
+    hours = pd.DataFrame(1., index=history.index, columns=history.columns)
+    for age in (2, 3):
+        hours = hours.mask(previous.isna(), age)
+        previous = previous.fillna(history.shift(age))
+    rates = (history - previous) / hours
+    coords = xy(meta.loc[history.columns])
+    distances = np.linalg.norm(coords[:, None] - coords, axis=2)
+    np.fill_diagonal(distances, np.inf)
+    result = pd.DataFrame(np.nan, index=history.index, columns=history.columns)
+    for station, distance in zip(history.columns, distances):
+        order = np.argsort(distance, kind="stable")
+        local = rates.iloc[:, order[distance[order] <= MAX_DISTANCE_KM]]
+        keep = local.notna().cumsum(axis=1) <= K
+        nearest = local.where(keep)
+        result[station] = nearest.median(axis=1).where(nearest.count(axis=1) >= 3)
+    return result

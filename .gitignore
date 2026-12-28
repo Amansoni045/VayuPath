@@ -14,3 +14,4 @@ mlruns/
 /frontend/.next/
 /frontend/out/
 /frontend/public/roads/
+/frontend/public/data/

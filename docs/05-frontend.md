@@ -22,9 +22,13 @@ The Next.js app lives in `frontend/`. The collector workflow builds the static f
 
 ## Data flow
 
-The browser reads `walk.json.gz` or `drive.json.gz` and `live.json.gz` from the existing public GitHub Pages data directory. Replay explicitly loads `forecasts.json.gz`. MapLibre draws the OpenFreeMap Positron map based on OpenStreetMap. Route calculations use the existing modules in `routing/`.
+The browser loads nearby road tiles and fetches `live.json.gz` from the forecast directory. Replay explicitly loads `forecasts.json.gz`. MapLibre draws the OpenFreeMap Positron map based on OpenStreetMap. Route calculations use the existing modules in `routing/`.
 
-The map starts at the recommended departure. Choosing a time previews that forecast. The departure chart divides the exposure index by trip minutes to show time-weighted PM₂.₅. Switch to Compare routes to include differences in trip length. PM₂.₅ colours represent estimated concentrations in µg/m³. An uncoloured cell has no estimate. The route index also accounts for travel duration. The map covers a larger area than the Central Delhi road graph.
+The map starts at the recommended departure. Choosing a time previews that forecast. The departure chart divides the exposure index by trip minutes to show time-weighted PM₂.₅. Switch to Compare routes to include differences in trip length. PM₂.₅ colours represent estimated concentrations in µg/m³. An uncoloured cell has no estimate. The route index also accounts for travel duration. Forecast coverage and road coverage can differ.
+
+## Local development
+
+Restore the [six-city road tiles](#six-city-road-tiles), then run `npm ci` and `npm run dev` inside `frontend/`. Open [localhost](http://localhost:3000). By default the app reads deployed forecasts. For a local snapshot, follow [Local forecasts from Neon](04-routing.md#local-forecasts-from-neon).
 
 ## Configuration
 
@@ -51,4 +55,4 @@ Run `node routing/partition.mjs` from the project root with the combined walking
 
 Each directed road belongs to its start tile. Border nodes keep the same ID across files. The browser loads a corridor first, then checks whether a missing tile could offer a faster path. This lower bound uses regional distance scales and the current speed caps (4.8 and 60 km/h). Revisit those assumptions before changing regions or speeds. Exposure comparisons search only the roads loaded for that trip. Street-name search remains concentrated in Central Delhi. The city shortcuts are sample points.
 
-Run `node --test routing/test-routing.mjs` and `node routing/benchmark-tiles.mjs`. The benchmark uses the same historical forecast for both graphs. Local file timings exclude network and rendering. The full build excludes route search, while the tiled time includes fastest-path search.
+Run `node --test routing/test-routing.mjs`. The [archived tile benchmark](https://github.com/Amansoni045/VayuPath/tree/cc7db1770dd639e5a7ac76e58c7051b8bf18bed6/routing/benchmark-tiles.mjs) uses the same historical forecast for both graphs. Local file timings exclude network and rendering. The full build excludes route search, while the tiled time includes fastest-path search.

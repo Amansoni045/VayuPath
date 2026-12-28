@@ -9,7 +9,7 @@
 | [graph.mjs](../routing/graph.mjs) | How do endpoints snap to nearby road nodes? |
 | [queue.mjs](../routing/queue.mjs) | How does a min-heap find the cheapest pending node? |
 | [routes.mjs](../routing/routes.mjs) | How does changing the cost change the path? |
-| [index.html](../routing/index.html), [style.css](../routing/style.css), [preview.mjs](../routing/preview.mjs) | How does the browser compare paths and departure hours? |
+| [Results.jsx](../frontend/components/Results.jsx) | How does the browser compare paths and departure hours? |
 | [test_roads.py](../tests/test_roads.py), [test-routing.mjs](../routing/test-routing.mjs) | What can go wrong with missing data, directed roads and time alignment? |
 | [requirements-routing.txt](../requirements-routing.txt) | Which dependency is needed only for the offline graph build? |
 
@@ -94,19 +94,11 @@ Each season and mode has 35,280 comparisons (980 pairs × 12 nights × 3 departu
 
 Excluding 23:00 lowered estimated savings in every group but preserved the ordering. Winter, summer and monsoon averaged 0.46%, 0.40% and 0.35% on foot, and 0.25%, 0.24% and 0.23% by car. Nightly ranges overlap across seasons. These are model estimates for the sampled nights with fixed travel speeds, so the differences alone cannot establish a seasonal effect or predict daytime commute savings.
 
-## Local preview
+## Local planner
 
-Use the project virtual environment and Node.js with the built-in test runner. The graph build downloads public road data. Replace RUN_ID with a completed Week 3 run containing the four exported grids.
+Use the [Next.js setup](05-frontend.md#local-development) with the six-city road tiles. Run `python -m unittest discover -s tests -p test_roads.py` and `node --test routing/test-routing.mjs` from the project root.
 
-```sh
-python -m unittest discover -s tests -p test_roads.py
-node --test routing/test-routing.mjs
-python -m pip install -r requirements-routing.txt
-python -m vayupath.roads data/history_12m/experiments/RUN_ID/grid
-python -m http.server 8000 --bind 127.0.0.1 --directory routing
-```
-
-Open [the local preview](http://127.0.0.1:8000) in a browser supporting gzip DecompressionStream. Use `--grids-only` to refresh forecasts without downloading roads again. Before reporting results, verify all three sample trips in both modes, inspect snapped points and measure compressed size, device memory and search latency on a phone.
+To refresh the replay grids without downloading roads, use `python -m vayupath.roads data/history_12m/experiments/RUN_ID/grid --grids-only` with a completed spatial run.
 
 ## Land-use pilot
 
@@ -163,13 +155,9 @@ Keep the hourly collector running. Use the existing road files, historical repla
 .venv/bin/python -m vayupath.ml.live --watch
 ```
 
-Train once. The watcher reads Neon in a read-only transaction every ten minutes and replaces `routing/data/live.json.gz` only after all four horizons succeed. Omit `--watch` for one update. In another terminal, serve only the public folder.
+Train once. The watcher reads Neon in a read-only transaction every ten minutes and replaces `routing/data/live.json.gz` only after all four horizons succeed. Omit `--watch` for one update. To preview the generated forecasts, copy `routing/data/live.json.gz` and `routing/data/forecasts.json.gz` to `frontend/public/data/` and start Next.js with `NEXT_PUBLIC_DATA_URL=/data npm run dev` in `frontend/`. Refresh the copies after regenerating forecasts. Avoid committing these local files.
 
-```sh
-.venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory routing
-```
-
-Open [the planner](http://127.0.0.1:8000/) or [the historical replay](http://127.0.0.1:8000/?replay). The browser checks once a minute. If any input expires within an hour of issue, the pipeline also builds a standby forecast using only inputs that stay valid for the full hour. It can reuse station coordinates with weather alone, without expired measurements. The browser switches all horizons together on expiry. If both forecasts expire or are missing, recommendations pause until fresh data arrives. Replay is only available by explicit selection. The local forecast process needs the computer on. The cloud collector runs independently.
+The browser checks once a minute. If any input expires within an hour of issue, the pipeline also builds a standby forecast using only inputs that stay valid for the full hour. It can reuse station coordinates with weather alone, without expired measurements. The browser switches all horizons together on expiry. If both forecasts expire or are missing, recommendations pause until fresh data arrives. Replay is only available by explicit selection. The local forecast process needs the computer on. The cloud collector runs independently.
 
 ### Model limitations
 

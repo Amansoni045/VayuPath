@@ -1,5 +1,7 @@
 # Predicting severe PM₂.₅
 
+These experiments are archived. The commands below refer to the [research snapshot](https://github.com/Amansoni045/VayuPath/tree/cc7db1770dd639e5a7ac76e58c7051b8bf18bed6). See [station alerts](08-episodes.md) for the deployed approach.
+
 Run `.venv/bin/python -m vayupath.ml.severe` after preparing the three datasets. Use `--score-only` to reuse saved models. The experiment writes local files under `data/severe_dec27` and leaves the live site unchanged.
 
 - Fit one binary LightGBM per horizon (1, 3, 6, 24 hours) using the 12-month archive. A positive label means the target station-hour is at least 250 µg/m³. A new spike also requires the latest available reading to be below 250. This does not predict every crossing between issue and target.

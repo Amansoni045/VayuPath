@@ -1,5 +1,7 @@
 # Severe PM₂.₅ experiment
 
+These experiments are archived. The commands below refer to the [research snapshot](https://github.com/Amansoni045/VayuPath/tree/cc7db1770dd639e5a7ac76e58c7051b8bf18bed6). See [station alerts](08-episodes.md) for the deployed approach.
+
 Run `python -m vayupath.ml.spikes` with the existing historical data, December validation data and frozen live models. The output is `data/live_validation_dec26/spike_backtest.csv`. This experiment does not change the deployed forecasts.
 
 ## What went wrong

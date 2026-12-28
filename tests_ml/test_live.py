@@ -4,13 +4,20 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pandas as pd
 
-from vayupath.ml.live import HOUR, VARIABLES, build_grid, read_inputs, forecast_bundle
+from vayupath.ml.live import HOUR, VARIABLES, build_grid, read_inputs, forecast_bundle, severe_cells
 from vayupath.ml.calibrate_live import backtest
 from vayupath.ml.live_calibration import apply_radius, calibrate, fit_radius
 from vayupath.ml.live_model import apply_cpcb
 
 
 class LiveTests(unittest.TestCase):
+    def test_only_severe_monitor_cells_receive_expiry(self):
+        issue = pd.Timestamp("2026-12-25T05:30Z")
+        layout = dict(origin_lon_lat=[77, 28], step_lon_lat=[0.01, 0.01], width=3, height=2)
+        sites = pd.DataFrame(dict(longitude=[77, 77.011, 77.02, 77.03], latitude=28.01,
+                                  observed=issue - HOUR, last_pm=[249, 250, None, 300]))
+        self.assertEqual(severe_cells(sites, layout), {4: (issue + 2 * HOUR).isoformat()})
+
     def setUp(self):
         self.now = pd.Timestamp("2026-12-27T01:15:00Z")
         self.db = Mock()

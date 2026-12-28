@@ -91,10 +91,8 @@ The [spatial walkthrough](docs/03-spatial.md) explains how to hide entire groups
 
 The [routing walkthrough](docs/04-routing.md) covers browser Dijkstra, a time versus exposure slider and 12 candidate departure hours. The [six-city planner](docs/05-frontend.md) loads walking or driving tiles as needed. The original routing evaluation covers Central Delhi. The walkthrough includes historical estimates for walking and driving. Phone performance measurements remain pending.
 
-## Next steps
+## Severe pollution and live accuracy
 
-1. Investigate missed pollution spikes and validate interval coverage across additional weeks before using grids for routing.
-2. Publish static forecast grids and compare faster and lower-exposure routes in the browser. Comparing departures over 12 hours will require additional forecasts or validated interpolation.
-3. Build the Next.js and MapLibre interface, monitor live errors and publish a model card and user testing results.
+The [live planner](docs/05-frontend.md) shows the chance of severe PM₂.₅ at a nearby station. [Station risk](vayupath/ml/live_risk.py) uses separate calibrated models for one-hour and two-hour reporting delays. [Training](vayupath/ml/train_risk.py) writes candidates outside the application. The [accuracy job](vayupath/ml/live_accuracy.py) checks published station intervals and simulated warning episodes against verified OpenAQ readings. See [evaluation and setup](docs/08-episodes.md).
 
-After the MVP, explore saved-route alerts, explanations grounded in model inputs and a contextual bandit for route preferences.
+Earlier [spike experiments](docs/06-spikes.md) and [severe classifier comparisons](docs/07-severe.md) document how the model was chosen.

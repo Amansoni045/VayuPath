@@ -12,7 +12,7 @@ from ..quality import MAX_AGE
 from ..sources import CITIES, client
 from .evaluation import HIGH_PM
 from .features import HOUR, hourly_panels, weather_features
-from .risk_features import calibration_inputs, signals
+from .risk_features import calibration_inputs, nearby_changes, signals
 from .weather import UNITS, URL
 
 ROOT = Path(__file__).parent
@@ -53,7 +53,6 @@ def station_inputs(db, issue, now):
             break
     else:
         return pd.DataFrame()
-    from .regional_history import nearby_changes
     sites["nearby"] = nearby_changes(history, meta).loc[end]
     sites["delay"] = delay
     sites["issue"] = issue
@@ -102,7 +101,7 @@ def station_intervals(sites, weather):
     from .episodes import neighbour_alerts
     from .live_calibration import calibrate
     from .live_model import features, predict
-    from .regional import warnings
+    from .alert_filter import warnings
 
     rows = sites.rename(columns={"pm": "last_pm", "regional": "region", "probability": "calibrated"})
     rows["cpcb_avg"] = np.nan

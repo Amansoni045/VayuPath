@@ -34,11 +34,15 @@ Freeze the model and comparison plan before a single final evaluation on the res
 
 ## Combined weather, transport and fire replay
 
-Run `python -m vayupath.ml.fire_validation` with the existing extended station, weather, GFS and November 2025 score caches. The replay checks the original 4× classifier against saved logits, uses the prior 28 days for calibration and evaluates November 3–30, 2025 UTC. This is exploratory because earlier filter selection used this period. Keep January 2027 reserved.
+The [archived experiment](https://github.com/Amansoni045/VayuPath/tree/cc7db1770dd639e5a7ac76e58c7051b8bf18bed6/vayupath/ml/fire_validation.py) ran with the existing extended station, weather, GFS and November 2025 score caches. The replay checks the original 4× classifier against saved logits, uses the prior 28 days for calibration and evaluates November 3–30, 2025 UTC. This is exploratory because earlier filter selection used this period. Keep January 2027 reserved.
 
 Features include six-hour-lagged GFS boundary layer height, direction and distance weighted upwind PM with a one-hour reporting delay, and [FIRMS Suomi NPP India](https://firms.modaps.eosdis.nasa.gov/data/country/viirs-snpp/2025/viirs-snpp_2025_India.csv) vegetation detections. Count nominal and high confidence pixels in a regional box (28.9–32.6° N, 73.8–77.6° E) 24–48 hours before issue. These are neither distinct fires nor confirmed crop burning. The 24-hour release delay is assumed. Final archive revisions and partial satellite coverage may differ from live inputs. Days with no India records leave affected windows missing.
 
 Across 16,932 station-hours, the fixed neighbour filter missed 123 of 1,733 episodes and produced 766 unmatched notifications. Combined features missed 149 and produced 693 unmatched notifications. Missed confirmed starts increased from 104 to 123 out of 207. Keep the existing model.
+
+## Rebuilding the two classifiers
+
+Run `python -m vayupath.ml.train_risk` with the cleaned station archives and weather caches in `data/extended25`, `data/prior_oct25`, `data/unseen_nov25` and `data/history_12m`. The script trains both classifiers on pre-2026 labels, calibrates the one-hour model with a December 2025 split and the two-hour model with January–September 2026. It checks probability error on October–November 2026. Candidate files go to `data/risk_models/`. The deployed files in `vayupath/ml/` remain unchanged.
 
 ## Live accuracy
 
