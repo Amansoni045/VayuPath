@@ -28,11 +28,11 @@ The map starts at the recommended departure. Choosing a time previews that forec
 
 ## Local development
 
-Restore the [six-city road tiles](#six-city-road-tiles), then run `npm ci` and `npm run dev` inside `frontend/`. Open [localhost](http://localhost:3000). By default the app reads deployed forecasts. For a local snapshot, follow [Local forecasts from Neon](04-routing.md#local-forecasts-from-neon).
+Run `npm ci` and `npm run dev` inside `frontend/`. Open [localhost](http://localhost:3000). By default the app reads deployed forecasts. For a local snapshot, follow [Local forecasts from Neon](04-routing.md#local-forecasts-from-neon).
 
 ## Configuration
 
-`NEXT_PUBLIC_DATA_URL` optionally overrides the public data directory. Use a URL without a trailing slash and allow cross-origin reads if the data and app use different hosts. `NEXT_PUBLIC_BASE_PATH` optionally sets a deployment subpath such as `/VayuPath`. Both settings are public. Keep all private credentials outside the frontend.
+`NEXT_PUBLIC_DATA_URL` optionally overrides the public data directory. Use a URL without a trailing slash and allow cross-origin reads if the data and app use different hosts. `NEXT_PUBLIC_BASE_PATH` optionally sets a deployment subpath such as `/VayuPath`. The build uses local road tiles when both manifests are present. Otherwise it loads roads from GitHub Pages, including on Vercel. Set `NEXT_PUBLIC_ROADS_URL` to override the road directory without a trailing slash. These settings are public. Keep all private credentials outside the frontend.
 
 ## Checks for the practical session
 

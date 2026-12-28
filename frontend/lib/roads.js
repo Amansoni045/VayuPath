@@ -1,7 +1,7 @@
 import { buildGraph, nearestNode } from "../../routing/graph.mjs"
 import { loadTripGraph, nearbyKeys } from "../../routing/tiles.mjs"
 
-const base = (process.env.NEXT_PUBLIC_BASE_PATH || "") + "/roads/"
+const base = process.env.NEXT_PUBLIC_ROADS_URL + "/"
 const cache = new Map()
 
 async function download(name) {
