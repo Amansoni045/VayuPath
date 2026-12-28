@@ -309,3 +309,8 @@ dialog::backdrop {background:#091f2866;backdrop-filter:blur(5px)}
  .pin span {max-width:142px}
  .picker section {padding:17px}
 }
+
+.stationRisk {display:flex;align-items:center;gap:14px;margin-bottom:14px;padding:12px 14px;border:1px solid #cfe3e5;background:#f3fafb;border-radius:14px;color:#164854;font-size:13px}
+.stationRisk strong {font-size:26px;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.stationRisk p,.stationRisk small {display:block;font-size:12px;line-height:1.45;margin-top:3px}
+.stationRisk.measured {background:#fff5e7;border-color:#f5d6b0;color:#8a4616}

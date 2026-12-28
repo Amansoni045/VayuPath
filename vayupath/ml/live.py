@@ -20,6 +20,7 @@ from .features import HORIZONS, HOUR, wind_components
 from .grid import grid_points
 from .live_calibration import calibrate
 from .live_model import apply_cpcb, features, predict
+from .live_risk import station_risk
 from .spatial import interpolate, xy
 
 ROUTE_INTERVALS = json.loads(Path(__file__).with_name("route_intervals.json").read_text())
@@ -159,6 +160,18 @@ def refresh():
     with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as db:
         db.read_only = True
         grids = forecast_bundle(db, issue)
+        hour = issue.tz_convert("Asia/Kolkata").floor("h").tz_convert("UTC")
+        windows = []
+        for start in (hour, hour + HOUR):
+            try:
+                risk = station_risk(db, start, issue)
+                if risk and risk["stations"]:
+                    windows.append(risk)
+                    print("Severe risk", start, len(risk["stations"]), "stations")
+            except Exception as error:
+                print("Station risk unavailable", type(error).__name__)
+        if windows:
+            grids[0]["severe"]["windows"] = windows
     print("CPCB corrections by horizon", {g["horizon_hours"]: g["cpcb_inputs"] for g in grids})
     OUTPUT.mkdir(parents=True, exist_ok=True)
     path = OUTPUT / "live.json.gz"

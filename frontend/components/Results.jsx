@@ -1,6 +1,20 @@
 import { AlertTriangle, Check, Clock3, GitCompareArrows, Wind, ArrowRight, Map } from "lucide-react"
-import { pollutionAlert } from "../../routing/forecast.mjs"
+import { pollutionAlert, chanceLabel } from "../../routing/forecast.mjs"
 import { clock } from "../lib/planner"
+
+function StationRisk({ risk }) {
+  const measured = Number.isFinite(risk.measured)
+  const time = measured ? "Recorded at " + clock(new Date(risk.observed))
+    : clock(risk.start) + " – " + clock(risk.end)
+  return <section className={measured ? "stationRisk measured" : "stationRisk"} role="status">
+    <strong>{measured ? Math.round(risk.measured) : chanceLabel(risk.probability)}</strong>
+    <div>
+      <b>{measured ? "µg/m³ · Severe PM₂.₅ measured" : "Chance of severe PM₂.₅"}</b>
+      <p>{measured ? "" : "Hourly average ≥ 250 µg/m³ · "}{time} IST</p>
+      <small>{risk.name} · {risk.km.toFixed(1)} km from start</small>
+    </div>
+  </section>
+}
 
 function Route({ title, route, warning }) {
   if (!route) return <p>No alternative with complete data.</p>
@@ -42,7 +56,7 @@ function Times({ plan, preview, selected, now, minutes }) {
     <section className="result" aria-live="polite">
       <Wind size={90} strokeWidth={1.2} />
       {best ? <>
-        <div className="eyebrow">{caution ? <><AlertTriangle size={15}/> Severe pollution possible</> : <><Check size={14} strokeWidth={3} />Lowest estimated exposure</>}</div>
+        <div className="eyebrow">{caution ? <><AlertTriangle size={15}/> Route estimate uncertain</> : <><Check size={14} strokeWidth={3} />Lowest estimated exposure</>}</div>
         <h2>{now && !best.delay ? "Now · " + clock(best.departure) : clock(best.departure)}</h2>
         <p>{caution ? "Lowest forecast estimate only. Spikes may exceed the range, so savings are uncertain." : options.length === 1 ? "Only one time available." : best.delay === 0
           ? "No lower estimate in your time window."
@@ -68,13 +82,14 @@ function Times({ plan, preview, selected, now, minutes }) {
   </>
 }
 
-export default function Results({ trip, comparison, selected, forecast, preference, onPreference, preview, routes, setRoutes, now }) {
+export default function Results({ risk, trip, comparison, selected, forecast, preference, onPreference, preview, routes, setRoutes, now }) {
   return <>
     <div className="tabs">
       <button aria-pressed={!routes} onClick={() => setRoutes(false)}><Clock3 size={17} />Departure times</button>
       <button aria-pressed={routes} onClick={() => setRoutes(true)}><GitCompareArrows size={17} />Compare routes</button>
     </div>
-    {selected.alert && <p role="status" className="warning"><AlertTriangle size={17}/>{selected.alert}</p>}
+    {risk && <StationRisk risk={risk} />}
+    {selected.alert && <p role="status" className="warning"><AlertTriangle size={17}/>Route · {selected.alert}</p>}
     {routes ? <Routes {...{ comparison, forecast, preference, onPreference }} /> :
       <Times plan={trip.plan} minutes={trip.path.minutes} {...{ selected, preview, now }} />}
     <button className="viewMap" onClick={() => document.getElementById("trip-map").scrollIntoView({block:"center"})}>

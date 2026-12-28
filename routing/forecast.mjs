@@ -94,9 +94,9 @@ export function pollutionAlert(route, forecast) {
     upper = Math.max(upper, air.upper)
   }
   const threshold = forecast.threshold
-  if (peak >= threshold) return "Severe PM₂.₅ forecast · Peak " + Math.round(peak) + " µg/m³"
+  if (peak >= threshold) return "Estimated peak PM₂.₅ · " + Math.round(peak) + " µg/m³"
   if (persistent) return "Recent severe PM₂.₅ reading along this route · High levels may persist"
-  if (upper >= threshold) return "Possible severe PM₂.₅ · Forecast range reaches " + threshold + " µg/m³"
+  if (upper >= threshold) return "PM₂.₅ forecast upper bound · " + Math.round(upper) + " µg/m³"
   if (missing) return "Incomplete pollution coverage"
   return ""
 }
@@ -160,4 +160,31 @@ export function activeForecast(bundle, now = Date.now()) {
   const standby = bundle.map(grid => grid?.standby)
   if (!liveReady(standby, now) || standby[0].issue_utc !== bundle[0].issue_utc) return null
   return standby
+}
+
+export function nearbyRisk(grid, point, departure) {
+  if (grid?.mode !== "live" || !point) return null
+  const risk = grid.severe?.windows?.find(window =>
+    departure >= Date.parse(window.start) && departure < Date.parse(window.end))
+  if (!risk) return null
+  let nearest = null
+  let limit = 5
+  for (const station of risk.stations) {
+    const p = station.probability
+    const measured = Number.isFinite(station.measured) && station.measured >= grid.severe.threshold
+    if (!measured && !(Number.isFinite(p) && p >= 0 && p <= 1)) continue
+    const km = Math.hypot((station.point[0] - point[0]) * 97.7, (station.point[1] - point[1]) * 111.2)
+    if (km <= limit) {
+      limit = km
+      nearest = { ...station, km, start: new Date(risk.start), end: new Date(risk.end) }
+    }
+  }
+  return nearest
+}
+
+export function chanceLabel(probability) {
+  const percent = probability * 100
+  if (percent < 1) return "<1%"
+  if (percent > 99) return ">99%"
+  return Math.round(percent) + "%"
 }

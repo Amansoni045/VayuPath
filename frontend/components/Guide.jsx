@@ -25,7 +25,9 @@ export default function Guide({ first, now, replay, standby, toggleReplay }) {
       <p>Turn on the air layer to see estimated PM₂.₅ in 1 km cells at the selected time. Blank areas lack data. Stops snap to a road within 500 m. Coverage includes Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Faridabad. Lower-exposure options use loaded roads only. Routes are for comparison only.</p>
       <h3>Understand the numbers</h3>
       <p>Departure rows show the time-weighted average PM₂.₅. Select a row to see its map. Route comparison adds up PM₂.₅ × minutes. Lower is better within one travel mode. It excludes waiting, traffic and cabin filtration. Conditions are held fixed during travel.</p>
-      <p>Ranges are estimates of outdoor exposure. They cannot guarantee personal exposure. Times between forecast hours use interpolation, which may miss spikes. The experimental severe alert uses 250 µg/m³. Spikes may be missed even when no warning appears. Live coverage during spikes is unverified.</p>
+      <p>Ranges are estimates of outdoor exposure. They cannot guarantee personal exposure. Times between forecast hours use interpolation, which may miss spikes.</p>
+      <h3>Severe pollution chance</h3>
+      <p>The percentage estimates whether hourly PM₂.₅ will average at least 250 µg/m³ at a monitor within 5 km of your start. It applies only to the hour shown. A severe reading is shown as measured. Other times or missing inputs may have only route estimates. Spikes can still be missed. Live accuracy is unverified.</p>
       <h3>{replay ? "Historical replay" : "Forecast data"}</h3>
       {first ? <p>Forecast issued {new Date(first.issue_utc).toLocaleString("en-GB", { timeZone: "Asia/Kolkata" })} IST
         {!replay && <><br />{first.pm_inputs} OpenAQ monitors · {first.cpcb_inputs} CPCB fallback inputs (1h, 3h, 6h)

@@ -10,6 +10,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from .features import HOUR
+from .risk_features import calibration_inputs
 from .winter_weights import DELAY, HIGH_PM, OUTPUT, periods, prepare, refine, score, train
 
 
@@ -33,14 +34,6 @@ def predict_period(frame, meta, weather, cutoff):
     for col in ["near", "growth", "near_growth", "regional_growth", "hour"]:
         test[col] = features[col].to_numpy()
     return prior, test
-
-
-def calibration_inputs(rows):
-    fields = rows.rename(columns={"last_pm": "pm", "region": "regional"})
-    x = fields[["logit", "pm", "regional", "near", "growth", "near_growth", "regional_growth"]].copy()
-    x["sin"] = np.sin(rows.hour * np.pi / 12)
-    x["cos"] = np.cos(rows.hour * np.pi / 12)
-    return x
 
 
 def guarded(test, original, probability):

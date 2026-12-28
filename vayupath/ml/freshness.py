@@ -7,28 +7,11 @@ from .adaptive import HOLDOUT, add_region, rolling, supported_rolling
 from .calibrate_live import DELAY
 from .delay_warnings import delay_alert, select_rule
 from .evaluation import HIGH_PM
-from .features import HOUR, hourly_panels, load_air, neighbour_mean, weather_features
+from .features import HOUR, hourly_panels, load_air, weather_features
 from .regional_history import DECEMBER, FRESH, ROOT, episode_starts
 from .severe import new_classifier
 from .weather import load_weather
-
-
-def signals(history, meta):
-    nearby = neighbour_mean(history, meta)
-    median = history.median(axis=1).where(history.count(axis=1) >= 10)
-    result = pd.DataFrame({
-        "pm": history.stack(),
-        "growth": history.diff().stack(),
-        "growth_3h": history.diff(3).stack(),
-        "recent_peak": history.rolling(3, min_periods=2).max().stack(),
-        "near": nearby.stack(),
-        "near_growth": nearby.diff().stack(),
-        "local_gap": (history - nearby).stack(),
-    })
-    observed = result.index.get_level_values("end")
-    result["regional"] = observed.map(median)
-    result["regional_growth"] = observed.map(median.diff())
-    return result
+from .risk_features import signals
 
 
 def dataset():

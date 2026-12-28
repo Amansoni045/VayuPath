@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { cellIndex, departureOffsets, departureOptions, hourlyForecast, forecastAt, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
+import { nearbyRisk, chanceLabel, cellIndex, departureOffsets, departureOptions, hourlyForecast, forecastAt, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
 import { buildGraph, nearestNode } from "./graph.mjs"
 import { MinQueue } from "./queue.mjs"
 import { compareRoutes } from "./routes.mjs"
@@ -222,8 +222,8 @@ test("a severe segment triggers an alert even on a short trip", () => {
   maps[0].cells[0] = [250, 180, 310]
   const path = { edges: [{ cell: 0, minutes: 0.1 }, { cell: 1, minutes: 1 }] }
   const { options } = departureOptions(path, maps, 0, 30)
-  assert.match(options[0].alert, /^Severe PM₂.₅ forecast/)
-  assert.match(options[1].alert, /^Possible/)
+  assert.match(options[0].alert, /^Estimated peak PM₂.₅/)
+  assert.match(options[1].alert, /^PM₂.₅ forecast upper bound/)
 })
 
 test("scenario upper and cumulative exposure alone do not trigger alerts", () => {
@@ -231,7 +231,7 @@ test("scenario upper and cumulative exposure alone do not trigger alerts", () =>
   const path = { edges: [{ cell: 1, minutes: 60 }] }
   assert.equal(pollutionAlert(path, forecast), "")
   path.edges.push({ cell: 0, minutes: 1 })
-  assert.match(pollutionAlert(path, forecast), /^Possible/)
+  assert.match(pollutionAlert(path, forecast), /^PM₂.₅ forecast upper bound/)
   forecast.cells[0] = null
   assert.match(pollutionAlert(path, forecast), /Incomplete/)
 })
@@ -337,5 +337,30 @@ test("recent severe readings only warn for matching live cells before expiry in 
   data[0].severe.persistence[1] = "2026-11-21T20:00:00Z"
   assert.equal(alert(60), "")
   assert.equal(forecastAt(data, 0).cells[1].estimate, 50)
-  assert.match(pollutionAlert({ edges: [{ cell: 0 }] }, forecastAt(data, 0)), /^Possible/)
+  assert.match(pollutionAlert({ edges: [{ cell: 0 }] }, forecastAt(data, 0)), /^PM₂.₅ forecast upper bound/)
+})
+
+test("station chance uses only nearby live data for the chosen hour", () => {
+  const start = "2026-12-28T11:30:00Z"
+  const end = "2026-12-28T12:30:00Z"
+  const stations = [
+    { point: nodes[1], probability: 0.7 },
+    { point: nodes[0], probability: 0.05 }
+  ]
+  const grid = { mode: "live", severe: { threshold: 250, windows: [{ start, end, stations }] } }
+  const now = new Date(start)
+  assert.equal(nearbyRisk(grid, nodes[0], now).probability, 0.05)
+  assert.equal(nearbyRisk(grid, nodes[1], now).probability, 0.7)
+  assert.equal(nearbyRisk(grid, nodes[0], new Date(end)), null)
+  assert.equal(nearbyRisk(grid, [78, 29], now), null)
+  assert.equal(nearbyRisk({ ...grid, mode: "replay" }, nodes[0], now), null)
+  assert.equal(nearbyRisk({ mode: "live" }, nodes[0], now), null)
+  stations[0] = { point: nodes[1], measured: 265, observed: start }
+  assert.equal(nearbyRisk(grid, nodes[1], now).measured, 265)
+})
+
+test("rounded probabilities avoid false certainty", () => {
+  assert.equal(chanceLabel(0.002), "<1%")
+  assert.equal(chanceLabel(0.999), ">99%")
+  assert.equal(chanceLabel(0.652), "65%")
 })

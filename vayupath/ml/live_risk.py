@@ -1,0 +1,106 @@
+"""One-hour station probabilities for the current IST hour."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from lightgbm import Booster
+from scipy.special import expit
+
+from ..sources import CITIES, client
+from .evaluation import HIGH_PM
+from .features import HOUR, hourly_panels, weather_features
+from .risk_features import calibration_inputs, signals
+from .weather import UNITS, URL
+
+ROOT = Path(__file__).parent
+HISTORY = """
+SELECT DISTINCT ON (p.location_id, measured_at)
+       p.location_id, station, s.city, latitude, longitude, measured_at, pm25_ug_m3
+FROM openaq_pm25 p JOIN snapshots b ON b.id = p.snapshot_id
+JOIN openaq_stations s ON s.location_id = p.location_id
+WHERE b.fetched_at BETWEEN %s AND %s AND measured_at BETWEEN %s AND %s
+  AND measured_at <= b.fetched_at
+ORDER BY p.location_id, measured_at, b.fetched_at DESC
+"""
+
+
+def station_inputs(db, issue, now):
+    observed = issue - HOUR
+    start = observed - 6 * HOUR
+    rows = db.execute(HISTORY, (start, min(issue, now), start, observed)).fetchall()
+    if not rows:
+        return pd.DataFrame()
+    frame = pd.DataFrame(rows, columns=["location_id", "station", "city", "latitude",
+                                        "longitude", "time", "pm25_ug_m3"])
+    frame["end"] = (frame.time - HOUR / 2).dt.ceil("h") + HOUR / 2
+    frame = frame[frame.end - frame.time <= HOUR / 2].sort_values("time")
+    frame = frame.drop_duplicates(["location_id", "end"], keep="last")
+    if not frame.end.eq(observed).any():
+        return pd.DataFrame()
+    history, _ = hourly_panels(frame.assign(flags=""))
+    meta = frame.drop_duplicates("location_id", keep="last").set_index("location_id")
+    context = signals(history, meta)
+    if observed not in context.index.get_level_values("end"):
+        return pd.DataFrame()
+    sites = meta.join(context.loc[observed]).dropna(subset=["pm", "regional"])
+    sites["issue"] = issue
+    sites["target_end"] = issue + HOUR
+    sites["hour"] = issue.tz_convert("Asia/Kolkata").hour
+    return sites
+
+
+def previous_weather(issue):
+    valid = issue + HOUR / 2
+    fields = {key + "_previous_day1": unit for key, unit in UNITS.items()}
+    params = dict(latitude=",".join(str(lat) for lat, lon in CITIES.values()),
+                  longitude=",".join(str(lon) for lat, lon in CITIES.values()),
+                  hourly=",".join(fields), wind_speed_unit="ms", timezone="GMT",
+                  start_date=str(valid.date()), end_date=str(valid.date()))
+    with client() as session:
+        response = session.get(URL, params=params, timeout=12)
+        response.raise_for_status()
+        payload = response.json()
+    rows = []
+    for city, data in zip(CITIES, payload, strict=True):
+        if data["utc_offset_seconds"] or any(data["hourly_units"][k] != u for k, u in fields.items()):
+            raise ValueError("Unexpected weather units")
+        hourly = data["hourly"]
+        i = hourly["time"].index(valid.strftime("%Y-%m-%dT%H:%M"))
+        rows.append(dict(city=city, valid_at=valid, **{k: hourly[k][i] for k in fields}))
+    return pd.DataFrame(rows).set_index(["city", "valid_at"]).astype(float)
+
+
+def probabilities(sites, weather):
+    model = Booster(model_file=str(ROOT / "risk_model.txt"))
+    inputs = sites.join(weather_features(sites, weather, 1))[model.feature_name()]
+    inputs = inputs.dropna(subset=["temperature_2m", "surface_pressure", "wind_east", "wind_north"])
+    if inputs.empty:
+        return pd.Series(dtype=float)
+    logits = model.predict(inputs, raw_score=True, validate_features=True, num_threads=2)
+    params = json.loads((ROOT / "risk_calibration.json").read_text())
+    x = calibration_inputs(inputs.assign(logit=logits))
+    x = x.fillna(dict(zip(x.columns, params["fill"])))
+    return expit(x @ np.asarray(params["weights"]) + params["intercept"])
+
+
+def station_risk(db, issue, now):
+    sites = station_inputs(db, issue, now)
+    if sites.empty:
+        return None
+    eligible = sites[sites.pm < HIGH_PM]
+    sites["probability"] = np.nan
+    if not eligible.empty:
+        sites["probability"] = probabilities(eligible, previous_weather(issue))
+    stations = []
+    for row in sites.itertuples():
+        station = dict(name=row.station, point=[row.longitude, row.latitude])
+        if row.pm >= HIGH_PM:
+            station.update(measured=row.pm, observed=row.time.isoformat())
+        elif np.isfinite(row.probability):
+            station["probability"] = row.probability
+        else:
+            continue
+        stations.append(station)
+    return dict(start=issue.isoformat(), end=(issue + HOUR).isoformat(), stations=stations)
