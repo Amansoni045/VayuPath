@@ -27,7 +27,7 @@ export default function Guide({ first, now, replay, standby, toggleReplay }) {
       <p>Departure rows show the time-weighted average PM₂.₅. Select a row to see its map. Route comparison adds up PM₂.₅ × minutes. Lower is better within one travel mode. It excludes waiting, traffic and cabin filtration. Conditions are held fixed during travel.</p>
       <p>Ranges are estimates of outdoor exposure. They cannot guarantee personal exposure. Times between forecast hours use interpolation, which may miss spikes.</p>
       <h3>Severe pollution chance</h3>
-      <p>The percentage estimates whether hourly PM₂.₅ will average at least 250 µg/m³ at a monitor within 5 km of your start. It applies only to the hour shown. A severe reading is shown as measured. Other times or missing inputs may have only route estimates. Spikes can still be missed. Live accuracy is unverified.</p>
+      <p>The percentage estimates whether hourly PM₂.₅ will average at least 250 µg/m³ at a monitor within 5 km of your start. It applies only to the hour shown. When reporting is delayed, a separate model uses the previous hour’s readings. Inputs expire after three hours. A severe reading is shown as measured. Other times or missing inputs may have only route estimates. Spikes can still be missed. Live accuracy is unverified.</p>
       <h3>{replay ? "Historical replay" : "Forecast data"}</h3>
       {first ? <p>Forecast issued {new Date(first.issue_utc).toLocaleString("en-GB", { timeZone: "Asia/Kolkata" })} IST
         {!replay && <><br />{first.pm_inputs} OpenAQ monitors · {first.cpcb_inputs} CPCB fallback inputs (1h, 3h, 6h)

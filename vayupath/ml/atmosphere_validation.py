@@ -15,7 +15,7 @@ from .winter_validation import START, STOP
 from .winter_weights import JANUARY, OUTPUT, train
 
 
-def prepare(forward=True):
+def replay_inputs(forward=True, validation_start=START):
     frame, meta, weather = archive(extended=True)
     if forward:
         extra, sites = load_air(ROOT)
@@ -25,15 +25,20 @@ def prepare(forward=True):
         weather = weather[~weather.index.duplicated(keep="last")]
     history, labels = hourly_panels(frame)
     rows = labels.shift(-1).stack().rename("actual").reset_index().rename(columns={"end": "issue"})
-    rows = rows[(rows.issue < JANUARY) | (rows.issue >= START)].reset_index(drop=True)
+    rows = rows[(rows.issue < JANUARY) | (rows.issue >= validation_start)].reset_index(drop=True)
     rows = rows.join(meta[["city", "latitude", "longitude"]], on="location_id")
     rows["target_end"] = rows.issue + HOUR
     wind = weather_features(rows, weather, 1)
-    previous = weather_features(rows.assign(target_end=rows.issue), weather, 1)
     base = rows[["latitude", "longitude"]].join(wind)
     base["hour"] = rows.issue.dt.tz_convert("Asia/Kolkata").dt.hour
+    return rows, base, history, meta, weather
+
+
+def prepare(forward=True):
+    rows, base, history, meta, weather = replay_inputs(forward)
+    previous = weather_features(rows.assign(target_end=rows.issue), weather, 1)
     inputs = risk_inputs(rows, base, signals(history, meta), 1)
-    movement = transport(rows, wind, previous, history, meta)
+    movement = transport(rows, base, previous, history, meta)
     layers = mixing(rows, load_archive())
     if layers.isna().any().any():
         raise ValueError("Missing GFS coverage")

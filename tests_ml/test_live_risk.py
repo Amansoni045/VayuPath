@@ -44,3 +44,32 @@ class RiskTests(unittest.TestCase):
         self.assertEqual(sites[0]["measured"], 250)
         self.assertNotIn("probability", sites[0])
         self.assertTrue(all(0 <= site["probability"] <= 1 for site in sites[1:]))
+
+    def test_delay_only_used_when_fresh_group_is_missing(self):
+        fresh = station_inputs(self.db, self.issue, self.issue)
+        self.assertTrue(fresh.delay.eq(1).all())
+        self.rows[:] = [row for row in self.rows if row[5] < self.issue - HOUR or row[0] == 1]
+        delayed = station_inputs(self.db, self.issue, self.issue)
+        self.assertEqual(len(delayed), 11)
+        self.assertNotIn(1, delayed.index)
+        self.assertTrue(delayed.delay.eq(2).all())
+        self.assertTrue(delayed.time.eq(self.issue - 2 * HOUR).all())
+
+    def test_expired_and_three_hour_reports_are_rejected(self):
+        self.rows[:] = [r for r in self.rows if r[5] <= self.issue - 2 * HOUR]
+        self.assertTrue(station_inputs(self.db, self.issue, self.issue + HOUR).empty)
+        self.rows[:] = [r for r in self.rows if r[5] <= self.issue - 3 * HOUR]
+        self.assertTrue(station_inputs(self.db, self.issue, self.issue).empty)
+
+    @patch("vayupath.ml.live_risk.previous_weather")
+    def test_delayed_probability_has_its_own_expiry(self, weather):
+        self.rows[:] = [r for r in self.rows if r[5] <= self.issue - 2 * HOUR]
+        keys = pd.MultiIndex.from_tuples([("Delhi", self.issue + HOUR / 2)])
+        weather.return_value = pd.DataFrame({k + "_previous_day1": [2.] for k in UNITS}, index=keys)
+        result = station_risk(self.db, self.issue, self.issue)
+        forecasts = [s for s in result["stations"] if "probability" in s]
+        self.assertEqual(len(forecasts), 11)
+        for site in forecasts:
+            self.assertEqual(site["delay"], 2)
+            self.assertEqual(pd.Timestamp(site["expires"]), self.issue + HOUR)
+            self.assertTrue(0 <= site["probability"] <= 1)

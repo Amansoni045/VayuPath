@@ -170,6 +170,7 @@ export function nearbyRisk(grid, point, departure) {
   let nearest = null
   let limit = 5
   for (const station of risk.stations) {
+    if (station.expires && !(departure < Date.parse(station.expires))) continue
     const p = station.probability
     const measured = Number.isFinite(station.measured) && station.measured >= grid.severe.threshold
     if (!measured && !(Number.isFinite(p) && p >= 0 && p <= 1)) continue

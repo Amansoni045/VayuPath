@@ -11,6 +11,7 @@ function StationRisk({ risk }) {
     <div>
       <b>{measured ? "µg/m³ · Severe PM₂.₅ measured" : "Chance of severe PM₂.₅"}</b>
       <p>{measured ? "" : "Hourly average ≥ 250 µg/m³ · "}{time} IST</p>
+      {!measured && risk.delay === 2 && <small>Delayed data · Reading at {clock(new Date(risk.observed))} IST</small>}
       <small>{risk.name} · {risk.km.toFixed(1)} km from start</small>
     </div>
   </section>

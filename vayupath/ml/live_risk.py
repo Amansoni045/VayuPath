@@ -8,6 +8,7 @@ import pandas as pd
 from lightgbm import Booster
 from scipy.special import expit
 
+from ..quality import MAX_AGE
 from ..sources import CITIES, client
 from .evaluation import HIGH_PM
 from .features import HOUR, hourly_panels, weather_features
@@ -28,7 +29,7 @@ ORDER BY p.location_id, measured_at, b.fetched_at DESC
 
 def station_inputs(db, issue, now):
     observed = issue - HOUR
-    start = observed - 6 * HOUR
+    start = observed - 7 * HOUR
     rows = db.execute(HISTORY, (start, now, start, observed)).fetchall()
     if not rows:
         return pd.DataFrame()
@@ -37,14 +38,22 @@ def station_inputs(db, issue, now):
     frame["end"] = (frame.time - HOUR / 2).dt.ceil("h") + HOUR / 2
     frame = frame[frame.end - frame.time <= HOUR / 2].sort_values("time")
     frame = frame.drop_duplicates(["location_id", "end"], keep="last")
-    if not frame.end.eq(observed).any():
+    if frame.empty:
         return pd.DataFrame()
     history, _ = hourly_panels(frame.assign(flags=""))
     meta = frame.drop_duplicates("location_id", keep="last").set_index("location_id")
     context = signals(history, meta)
-    if observed not in context.index.get_level_values("end"):
+    for delay in (1, 2):
+        end = issue - delay * HOUR
+        if end not in history.index or history.loc[end].count() < 10:
+            continue
+        current = meta[(meta.end == end) & (meta.time + MAX_AGE > now)]
+        sites = current.join(context.loc[end]).dropna(subset=["pm", "regional"])
+        if not sites.empty:
+            break
+    else:
         return pd.DataFrame()
-    sites = meta.join(context.loc[observed]).dropna(subset=["pm", "regional"])
+    sites["delay"] = delay
     sites["issue"] = issue
     sites["target_end"] = issue + HOUR
     sites["hour"] = issue.tz_convert("Asia/Kolkata").hour
@@ -73,13 +82,14 @@ def previous_weather(issue):
 
 
 def probabilities(sites, weather):
-    model = Booster(model_file=str(ROOT / "risk_model.txt"))
+    suffix = "_2h" if sites.delay.iloc[0] == 2 else ""
+    model = Booster(model_file=str(ROOT / f"risk_model{suffix}.txt"))
     inputs = sites.join(weather_features(sites, weather, 1))[model.feature_name()]
     inputs = inputs.dropna(subset=["temperature_2m", "surface_pressure", "wind_east", "wind_north"])
     if inputs.empty:
         return pd.Series(dtype=float)
     logits = model.predict(inputs, raw_score=True, validate_features=True, num_threads=2)
-    params = json.loads((ROOT / "risk_calibration.json").read_text())
+    params = json.loads((ROOT / f"risk_calibration{suffix}.json").read_text())
     x = calibration_inputs(inputs.assign(logit=logits))
     x = x.fillna(dict(zip(x.columns, params["fill"])))
     return expit(x @ np.asarray(params["weights"]) + params["intercept"])
@@ -95,9 +105,11 @@ def station_risk(db, issue, now):
         sites["probability"] = probabilities(eligible, previous_weather(issue))
     stations = []
     for row in sites.itertuples():
-        station = dict(name=row.station, point=[row.longitude, row.latitude])
+        station = dict(name=row.station, point=[row.longitude, row.latitude],
+                       delay=row.delay, observed=row.time.isoformat(),
+                       expires=(row.time + MAX_AGE).isoformat())
         if row.pm >= HIGH_PM:
-            station.update(measured=row.pm, observed=row.time.isoformat())
+            station["measured"] = row.pm
         elif np.isfinite(row.probability):
             station["probability"] = row.probability
         else:

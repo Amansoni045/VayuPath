@@ -364,3 +364,13 @@ test("rounded probabilities avoid false certainty", () => {
   assert.equal(chanceLabel(0.999), ">99%")
   assert.equal(chanceLabel(0.652), "65%")
 })
+
+test("delayed risk expires even while the forecast hour is active", () => {
+  const start = "2026-12-28T11:30:00Z"
+  const end = "2026-12-28T12:30:00Z"
+  const expires = "2026-12-28T12:15:00Z"
+  const stations = [{ point: nodes[0], delay: 2, probability: 0.2, expires }]
+  const grid = { mode: "live", severe: { threshold: 250, windows: [{ start, end, stations }] } }
+  assert.equal(nearbyRisk(grid, nodes[0], new Date(start)).delay, 2)
+  assert.equal(nearbyRisk(grid, nodes[0], new Date(expires)), null)
+})

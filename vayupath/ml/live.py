@@ -167,11 +167,13 @@ def refresh():
                 risk = station_risk(db, start, issue)
                 if risk and risk["stations"]:
                     windows.append(risk)
-                    print("Severe risk", start, len(risk["stations"]), "stations")
+                    print("Severe risk", start, len(risk["stations"]), "stations, delay", risk["stations"][0]["delay"])
             except Exception as error:
                 print("Station risk unavailable", type(error).__name__)
         if windows:
             grids[0]["severe"]["windows"] = windows
+            if "standby" in grids[0]:
+                grids[0]["standby"]["severe"]["windows"] = windows
     print("CPCB corrections by horizon", {g["horizon_hours"]: g["cpcb_inputs"] for g in grids})
     OUTPUT.mkdir(parents=True, exist_ok=True)
     path = OUTPUT / "live.json.gz"
