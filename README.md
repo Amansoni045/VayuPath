@@ -1,100 +1,144 @@
 # VayuPath
 
-Would a ten-minute detour through Delhi NCR lower your estimated exposure to PM2.5? Would leaving later help more? VayuPath aims to compare those choices using air-quality forecasts, travel time and uncertainty. The planned exposure index is an estimate, not a medical dose.
+**Would leaving 30 minutes later reduce pollution exposure on your Delhi NCR commute?**
 
-The hourly collector stores pollution and weather snapshots. Offline experiments use a separate historical dataset to forecast station readings and estimate PM2.5 between monitors. The [Delhi planner](https://amansoni045.github.io/VayuPath/) compares departure times and routes and flags possible severe episodes.
+VayuPath compares estimated PM₂.₅ exposure across departure times, then shows how much extra travel time a different route would cost. Plan a walk or drive in Delhi, Noida, Greater Noida, Ghaziabad, Gurugram or Faridabad.
 
-## Delhi NCR forecast preview
+**[Open the live planner](https://amansoni045.github.io/VayuPath/)** · [Vercel mirror](https://vayupathncr.vercel.app/) · [Model card](MODEL_CARD.md) · [Run locally](#run-locally)
 
-![Four PM2.5 forecasts for 22 November 2026. The highest grid estimates are near Punjabi Bagh and DTU.](docs/figures/pm25.png)
+[![VayuPath comparing five departure times for a walk from Connaught Place to India Gate, with the route on a Delhi map](docs/figures/departure-planner.png)](https://amansoni045.github.io/VayuPath/)
 
-**Historical replay · 21 November 2026, 23:00 IST.** Using forecasts from 53 stations, VayuPath estimated PM2.5 at 5,861 of 7,392 grid points spaced about 1 km apart. The 1,531 hatched points are over 20 km from a reporting station. Blank areas have no estimate.
+*Connaught Place → India Gate, on foot. In this live snapshot, leaving immediately had the lowest estimated exposure. Waiting did not help.*
 
-The 3-hour forecast peaked near Punjabi Bagh at **239 µg/m³**, with a prediction interval of **141–409 µg/m³**. [Compare interval widths](docs/figures/uncertainty.png) or [review the held-out station results](docs/03-spatial.md). The wide range matters when comparing routes.
+## Try a trip
 
-[Seasonal patterns](docs/figures/monthly.png) · [Station correlations](docs/figures/distance.png) · [Figure sources and dates](docs/figures/README.md)
+1. Pick two landmarks or place pins on the map. Choose **Walk** or **Drive**.
+2. Set **Leave at** and **Can wait**. Departure times are compared on the fastest path so you can see the effect of timing alone.
+3. Open **Compare routes** and move the slider toward **Cleaner**. Toggle **Air quality** to see how the estimated pollution varies along the trip.
 
-## Cloud forecasts
+![Driving from Connaught Place to Ghaziabad with the PM₂.₅ layer on, showing the fastest route and a lower-exposure alternative](docs/figures/route-comparison.png)
 
-After successful collection on main, GitHub Actions downloads the [versioned planner assets](https://github.com/Amansoni045/VayuPath/releases/tag/planner-assets-v1), verifies the archive, reads Neon and runs 12 trained LightGBM models. GitHub Pages serves the planner, roads and four forecast horizons. A failed job leaves the previous deployment intact. The browser uses a fresh standby forecast when inputs expire early. Historical replay is opt-in. See [input limitations](docs/04-routing.md#model-limitations) before interpreting any estimate.
+*In this example, the alternative added 1.3 minutes for an estimated 2.2% reduction. The prediction ranges overlap, so the difference is uncertain. Both screenshots were captured from the live site on 29 December 2026 IST.*
 
-## Week 0 · Hourly collector
+## Why departure time comes first
 
-GitHub Actions requests collection at :17 and :41 UTC (:47 and :11 IST). Each run checks the actual UTC hour and fetches only missing city batches. Both triggers can be delayed or skipped.
+In a [historical replay](docs/04-routing.md#changing-departure-time-versus-changing-routes) of 980 Central Delhi trips across 36 nights, changing departure time reduced estimated exposure more on average than changing routes in all three seasons.
 
-Read [the first lesson](docs/01-snapshots.md) alongside the code. Nothing needs to run for this walkthrough.
+| Season | Change route only | Leave up to 2 hours later |
+| --- | ---: | ---: |
+| Winter | 0.72% | 7.41% |
+| Summer | 0.65% | 3.48% |
+| Monsoon | 0.58% | 2.74% |
 
-| File | Responsibility |
+These are mean reductions in **estimated walking exposure** relative to the fastest path at 23:00 IST. The timing comparison kept that path fixed and included leaving immediately. The study assumed fixed travel speeds and excluded exposure while waiting. [Driving and daytime commute results](docs/04-routing.md#morning-and-evening-departures) vary by time and season.
+
+The exposure index sums **PM₂.₅ concentration × minutes** over road segments. Nearby streets can share a 1 km grid cell. Traffic, breathing rate and cabin filtration can change real exposure. Use the planner for comparisons, not medical advice or turn-by-turn navigation.
+
+## Forecast performance
+
+The training archive covers December 2025 through November 2026, with **299,791 unflagged station-hours across 55 reporting locations**. The December 2026 backtest below compared the deployed LightGBM models with persistence, which repeats the last available reading.
+
+| Forecast horizon | Station-hours | Model MAE ↓ | Persistence MAE ↓ | Interval coverage |
+| --- | ---: | ---: | ---: | ---: |
+| 1 hour | 13,903 | **29.0** | 29.8 | 75.1% |
+| 3 hours | 13,410 | 47.0 | **46.8** | 79.7% |
+| 6 hours | 12,753 | 61.8 | **57.1** | 83.0% |
+| 24 hours | 12,506 | 56.8 | **50.1** | 76.9% |
+
+MAE is mean absolute error in µg/m³. Lower is better. Coverage measures how often the calibrated interval contained the observed value, with a target of 80%. The model beat persistence only at one hour in this winter sample.
+
+**Severe pollution remains the main limitation.** When observed PM₂.₅ reached 250 µg/m³ or more, one-hour coverage fell to **56.6%**. The separate probability shown in the app describes severe pollution at a nearby monitor. It does not estimate the chance that a particular route is safe.
+
+[Model card and fallback results](MODEL_CARD.md) · [Forecast maps and station analysis](docs/figures/README.md) · [Live monitoring runs](https://github.com/Amansoni045/VayuPath/actions/workflows/monitor.yml)
+
+## System architecture
+
+[![Hourly air and weather data flow through Neon and trained models to a static planner. The browser calculates trips and a separate job monitors forecast accuracy.](docs/figures/architecture.svg)](docs/figures/architecture.svg)
+
+The [hourly workflow](.github/workflows/collect.yml) verifies versioned [forecast assets](https://github.com/Amansoni045/VayuPath/releases/tag/planner-assets-v1) and [road tiles](https://github.com/Amansoni045/VayuPath/releases/tag/road-assets-v2) before publishing. The browser fetches nearby tiles and computes routes locally. It switches to a valid standby forecast if inputs expire early. Historical replay is opt-in.
+
+### Tech stack
+
+| Layer | Tools and responsibilities |
 | --- | --- |
-| [sources.py](vayupath/sources.py) | Discover OpenAQ monitors, fetch PM2.5, CPCB fallback and weather |
-| [quality.py](vayupath/quality.py) | Validate fields, convert times and count rejected records |
-| [schema.sql](sql/schema.sql) | Keep raw snapshots and typed records in PostgreSQL |
-| [collect.py](vayupath/collect.py) | Coordinate one collection batch and isolate failures by city and source |
-| [test_quality.py](tests/test_quality.py), [test_openaq.py](tests/test_openaq.py) | Check readings, weather hours and fallback behaviour |
-| [test_schedule.py](tests/test_schedule.py) | Check that retries skip completed batches |
-| [collect.yml](.github/workflows/collect.yml) | Hourly collection with a manual run option |
+| [Data pipeline](vayupath/collect.py) | Python, Psycopg and Neon PostgreSQL store timestamped observations and reject duplicate batches. |
+| [Forecasting](vayupath/ml/live_model.py) | LightGBM quantiles, Ridge fallback corrections and conformal calibration estimate PM₂.₅ and uncertainty. |
+| [Evaluation](docs/02-forecasting.md) | pandas, scikit-learn and MLflow support chronological backtests, feature comparisons and held-out station tests. |
+| [Mapping and routing](docs/04-routing.md) | OSMnx builds road graphs. JavaScript runs Dijkstra on demand. Next.js, React and MapLibre render the planner. |
+| [Operations](.github/workflows/monitor.yml) | GitHub Actions, Pages, Vercel and GitHub Issues handle publishing, data freshness, model drift and failure alerts. |
 
-The first six cities are Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Faridabad. Each gets one approximate weather reference point. This does not cover all of NCR or capture street-level weather.
+## Run locally
 
-## Data and validation
+### Planner only
 
-- [CPCB via data.gov.in](https://www.data.gov.in/resource/real-time-air-quality-index-various-locations) supplies fallback averages. Check a real response for city filters, timestamp format, station coordinates, pollutant units and averaging window before modelling. An hourly refresh alone cannot establish an hourly concentration.
-- [Open-Meteo](https://open-meteo.com/en/docs) supplies weather forecasts. Store the next 24 whole UTC hours separately for each retrieval.
-- [OpenAQ](https://docs.openaq.org/) is the primary source. Discover fixed CPCB monitors in the NCR bounding box, match city labels in station names, then join latest records to PM2.5 sensor IDs. Unrecognised city labels are skipped. Both delivery channels can share upstream failures.
-- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) provide the road network and map data used in the land-use pilot.
+Use Node.js 22 and npm. A fresh checkout reads public forecasts and road tiles over the internet. You can try the planner without API keys, a database or model training.
 
-## Choosing the air source
+```sh
+git clone https://github.com/Amansoni045/VayuPath.git
+cd VayuPath/frontend
+npm ci
+npm run dev
+```
 
-Keep the newest valid OpenAQ reading per location, in µg/m³, at most three hours old. A partial city stays on OpenAQ. If readings will expire within an hour, the collector also tries to save one CPCB backup for that city and slot. The forecast uses backup locations if no fresh OpenAQ remains in a city, or to supplement Delhi when it has fewer than five fresh monitors. Each source keeps its own timestamps and duplicate check. If discovery fails or a city has no valid fresh readings, try data.gov.in for that city. If both fail, flag that batch and continue. Never substitute CPCB averages for verified PM2.5 concentrations in training.
+Open [localhost:3000](http://localhost:3000). For a production build, stop the dev server and run `npm run build` in `frontend/`. The static export goes to `frontend/out/`. See [frontend configuration](docs/05-frontend.md) for local data overrides.
 
-The station registry holds metadata for accepted locations. The snapshot stores the selected PM2.5 payloads and discovery metadata, including stale stations. Query `first_seen_pm25` for OpenAQ and `first_seen_air` for CPCB only. Filter by `available_at` when rebuilding features. A latest reading is not necessarily a one-hour mean.
+<details>
+<summary><strong>Python environment and tests</strong></summary>
 
-## Running locally
+Run the following from the repository root with Python 3.12 and Node.js 22. The commands use a macOS or Linux shell. On macOS, LightGBM may need the OpenMP runtime from `brew install libomp`.
 
-Once ready to run, use Python 3.12 and install requirements.txt in an isolated environment. Run `python -m unittest discover -s tests` first. Review the source fields with a sample before connecting storage. Apply sql/schema.sql to a dedicated PostgreSQL database. Supply OPENAQ_API_KEY, DATA_GOV_IN_API_KEY and DATABASE_URL through environment variables or GitHub Actions secrets. The example file only lists names. No .env loader is included.
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-ml.txt -r requirements-routing.txt
+python -m unittest discover -s tests
+python -m unittest discover -s tests_ml
+node --test routing/test-routing.mjs
+```
 
-One invocation of `python -m vayupath.collect` attempts one batch. Same-hour retries skip existing snapshots. Monitor storage growth and plan retention and archival. No paid services are required to study the code.
+The test suites use local fixtures and synthetic examples. The offline road builder needs OSMnx, while the browser only needs the prepared road tiles.
 
-## Week 1 · Historical PM2.5 and exploratory analysis
+</details>
 
-The annual notebook covers December 2025 through November 2026 UTC. The hourly workflow stays separate. Read these files in order.
+<details>
+<summary><strong>Collect live data in your own PostgreSQL database</strong></summary>
 
-1. [history.py](vayupath/history.py) freezes the six-city sensor registry and downloads [OpenAQ hourly measurements](https://docs.openaq.org/api/operations/sensor_hourly_measurements_get_v3_sensors__sensors_id__hours_get) in 28-day chunks. Every completed sensor chunk is cached as compressed JSON. Retries reuse completed files, including empty responses. For refreshed upstream data, use a new output folder.
-2. [clean_history.py](vayupath/clean_history.py) rebuilds hourly.csv and quality.json from those local files. An hour belongs to the interval containing its UTC start. The right boundary is exclusive. Gaps stay missing. A conflicting duplicate keeps the first valid value and gets a flag. Six equal readings in a row trigger review. A missing chunk stops the build.
-3. [test_history.py](tests/test_history.py) checks time windows, missing readings, sensor flags and reproducible rebuilds with synthetic data.
-4. [requirements-eda.txt](requirements-eda.txt) keeps notebook dependencies out of the hourly job.
-5. [The EDA notebook](notebooks/01_air_quality_eda.ipynb) reads local files, displays IST patterns and compares station pairs using overlapping hours.
+Use a dedicated PostgreSQL database and the `psql` client. The collector alone needs only `python -m pip install -r requirements.txt` in the activated environment.
 
-The example below uses the annual dataset. Keep shorter pilots in a separate folder such as data/history. Set OPENAQ_API_KEY in the environment before downloading.
+Export `DATABASE_URL`, `OPENAQ_API_KEY` and `DATA_GOV_IN_API_KEY` in your shell. See [.env.example](.env.example) for the names. The collector reads process environment variables directly. Keep credentials out of Git and the frontend.
+
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/schema.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/live_accuracy.sql
+python -m vayupath.collect
+```
+
+This writes one collection batch. Same-hour retries skip saved batches. For historical feature reconstruction, filter the `first_seen_pm25` and `first_seen_air` views by `available_at`. [Local forecast generation](docs/04-routing.md#local-forecasts-from-neon) requires trained models and additional data.
+
+</details>
+
+<details>
+<summary><strong>Rebuild the research dataset and run a backtest</strong></summary>
+
+With the Python environment active and `OPENAQ_API_KEY` exported, run from the repository root. The annual download makes many API requests. Completed 28-day sensor batches are cached, so rerunning the same command resumes the download.
 
 ```sh
 python -m pip install -r requirements-eda.txt
-python -m unittest discover -s tests
 python -m vayupath.history --start 2025-12-01 --end 2026-12-01 --output data/history_12m
 python -m vayupath.clean_history data/history_12m
-python -m jupyter lab notebooks/01_air_quality_eda.ipynb
+python -m vayupath.ml.weather
+python -m vayupath.ml.backtest --folds 4
 ```
 
-**Interpretation.** Today's registry may miss retired stations. Full-window missingness includes inactive periods. Check interior gaps separately. Archived values may have been revised and their original availability times are unknown. Keep these separate from live snapshots when evaluating leakage. The notebook's exploratory 250 µg/m³ cutoff is adjustable and has no official AQI interpretation.
+Explore the data with `python -m jupyter lab notebooks/01_air_quality_eda.ipynb`. The [cleaner](vayupath/clean_history.py) preserves missing hours and flags conflicting duplicates and flat sensor runs. Archive revisions and changes to the station registry can affect results.
 
-**Annual EDA.** Of 61 registered sensors, 55 reported. The main analysis retained 299,791 unflagged station-hours from 406,957 accepted readings. The median across city medians was 134.6 µg/m³ in winter and 36.5 in monsoon. Median pairwise correlation fell from 0.855 within 5 km to 0.485 beyond 40 km. These observations motivate testing neighbour features. They do not establish predictive accuracy.
+This runs the offline research comparison. The December station table above uses a separate [calibration replay](docs/04-routing.md#live-station-calibration) with frozen models and additional December inputs.
 
-## Week 2 · Station forecasting
+</details>
 
-The [forecasting walkthrough](docs/02-forecasting.md) follows one prediction from the latest available reading to its evaluation. Weekly backtests compare persistence, seasonal naive, Ridge and LightGBM at 1, 3, 6 and 24 hours. The [seasonal comparison](vayupath/ml/seasonal.py) repeats the experiment with monthly splits and measures the effect of removing weather or neighbour features.
+## Data sources and further reading
 
-## Week 3 · Estimates between stations
-
-The [spatial walkthrough](docs/03-spatial.md) explains how to hide entire groups of monitors, predict their readings and measure uncertainty. The grid exporter uses historical forecasts and leaves cells blank beyond 20 km from a reporting station. The 80% interval coverage is a target to check on held-out readings.
-
-## Week 4 · Routing prototype
-
-The [routing walkthrough](docs/04-routing.md) covers browser Dijkstra, a time versus exposure slider and 12 candidate departure hours. The [six-city planner](docs/05-frontend.md) loads walking or driving tiles as needed. The original routing evaluation covers Central Delhi. The walkthrough includes historical estimates for walking and driving. Phone performance measurements remain pending.
-
-## Severe pollution and live accuracy
-
-The [live planner](docs/05-frontend.md) shows the chance of severe PM₂.₅ at a nearby station. [Station risk](vayupath/ml/live_risk.py) uses separate calibrated models for one-hour and two-hour reporting delays. [Training](vayupath/ml/train_risk.py) writes candidates outside the application. The [accuracy job](vayupath/ml/live_accuracy.py) checks published station intervals and simulated warning episodes against verified OpenAQ readings. See [evaluation and setup](docs/08-episodes.md).
-
-Earlier [spike experiments](docs/06-spikes.md) and [severe classifier comparisons](docs/07-severe.md) document how the model was chosen.
-
-[Automated monitoring](docs/08-episodes.md#automated-monitoring) checks model drift, forecast errors, source freshness and pipeline health. See the [latest checks](https://github.com/Amansoni045/VayuPath/actions/workflows/monitor.yml).
+- [OpenAQ](https://docs.openaq.org/) provides primary PM₂.₅ readings. [CPCB via data.gov.in](https://www.data.gov.in/resource/real-time-air-quality-index-various-locations) provides fallback averages for eligible forecasts at 1, 3 and 6 hours. Both channels can share upstream outages.
+- [Open-Meteo](https://open-meteo.com/en/docs) supplies weather forecasts at one reference point per city. [OpenFreeMap](https://openfreemap.org/) serves the base map. Road and map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
+- **Engineering notes** · [Data collection](docs/01-snapshots.md) · [Spatial validation](docs/03-spatial.md) · [Routing](docs/04-routing.md) · [Frontend](docs/05-frontend.md)
+- **Severe pollution studies** · [Spike analysis](docs/06-spikes.md) · [Classifier evaluation](docs/07-severe.md) · [Episode scoring and monitoring](docs/08-episodes.md)

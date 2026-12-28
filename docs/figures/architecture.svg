@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="932" viewBox="0 0 1080 932" role="img" aria-labelledby="title desc">
+  <title id="title">VayuPath system architecture</title>
+  <desc id="desc">Read down the left column. GitHub Actions collects pollution and weather data in Neon, runs trained models and publishes grids and road tiles. The browser compares trips. Side branches show training, road preparation and monitoring.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; fill: #163348 }
+      .heading { font-weight: bold; font-size: 28px }
+      .label { font-weight: bold; font-size: 16px; letter-spacing: 1.6px; fill: #096b62 }
+      .title { font-size: 23px; font-weight: bold }
+      .body { font-size: 19px; fill: #354f61 }
+      .num { font-size: 18px; font-weight: bold; fill: white; text-anchor: middle }
+      .card { fill: white; stroke: #c6d9dc; stroke-width: 1.5 }
+      .branch { fill: #edf3ff; stroke: #c5d4ef; stroke-width: 1.5 }
+      .icon { fill: none; stroke: #385f9a; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round }
+      .flow { stroke: #08786c; fill: none; stroke-width: 3 }
+      .link { stroke: #456ca5; fill: none; stroke-width: 3 }
+    </style>
+    <circle id="step" r="19" fill="#08786c"/>
+  </defs>
+  <rect width="1080" height="932" rx="20" fill="#f5f9fa"/>
+  <text x="34" y="47" class="heading">From station readings to a trip plan</text>
+  <text x="1046" y="44" class="label" text-anchor="end">VAYUPATH  /  DELHI NCR</text>
+  <g class="flow">
+    <path d="M330 191v31"/><path d="M330 335v31"/><path d="M330 528v31"/><path d="M330 684v31"/>
+  </g>
+  <g class="link">
+    <path d="M694 277h-60"/><path d="M694 448h-60"/><path d="M694 622h-60"/>
+    <path d="M628 660h32v134h31"/>
+  </g>
+  <path fill="#08786c" d="M321 212h18l-9 12z M321 356h18l-9 12z M321 549h18l-9 12z M321 705h18l-9 12z M630 133l13-9v18z"/>
+  <path fill="#456ca5" d="M630 277l13-9v18z M630 448l13-9v18z M630 622l13-9v18z M692 794l-13-9v18z"/>
+  <rect x="32" y="76" width="596" height="115" rx="15" class="card"/>
+  <use href="#step" x="70" y="111"/><text x="70" y="117" class="num" style="fill:#fff">1</text>
+  <text x="106" y="118" class="title">Collect hourly inputs</text>
+  <text x="106" y="150" class="body">OpenAQ stations · CPCB fallback averages</text>
+  <text x="106" y="175" class="body">Open-Meteo weather forecasts</text>
+  <rect x="694" y="76" width="354" height="115" rx="15" fill="#ddf3ee"/>
+  <path class="flow" d="M694 133h-60"/>
+  <text x="718" y="109" class="label">SCHEDULE</text>
+  <text x="718" y="141" class="title">GitHub Actions</text>
+  <text x="718" y="170" class="body">cron-job.org + backup runs</text>
+  <rect x="32" y="226" width="596" height="109" rx="15" class="card"/>
+  <use href="#step" x="70" y="260"/><text x="70" y="266" class="num" style="fill:#fff">2</text>
+  <text x="106" y="267" class="title">Validate and store</text>
+  <text x="106" y="297" class="body">Python filters readings and skips duplicates.</text>
+  <text x="106" y="322" class="body">Neon PostgreSQL saves snapshots and flags.</text>
+  <rect x="694" y="226" width="354" height="109" rx="15" class="branch"/>
+  <g class="icon" transform="translate(995 246)">
+    <ellipse cx="12" cy="5" rx="12" ry="5"/><path d="M0 5v18c0 7 24 7 24 0V5M0 14c0 7 24 7 24 0"/>
+  </g>
+  <text x="718" y="260" class="label" style="fill:#385f9a">DATA QUALITY</text>
+  <text x="718" y="294" class="body">Check timestamps, units,</text>
+  <text x="718" y="319" class="body">missing values and freshness.</text>
+  <rect x="32" y="370" width="596" height="158" rx="15" class="card"/>
+  <use href="#step" x="70" y="405"/><text x="70" y="411" class="num" style="fill:#fff">3</text>
+  <text x="106" y="412" class="title">Forecast PM2.5 and severe pollution risk</text>
+  <text x="106" y="444" class="body">LightGBM predicts 1, 3, 6 and 24 hours ahead.</text>
+  <text x="106" y="470" class="body">Calibrate intervals and map estimates to a 1 km grid.</text>
+  <text x="106" y="496" class="body">Separate classifiers estimate risk at nearby stations.</text>
+  <rect x="694" y="370" width="354" height="158" rx="15" class="branch"/>
+  <text x="718" y="402" class="label" style="fill:#385f9a">OFFLINE TRAINING</text>
+  <path class="icon" d="M994 402v-9m10 9v-19m10 19v-14m10 14v-23"/>
+  <text x="718" y="441" class="body">Historical air and weather data</text>
+  <text x="718" y="467" class="body">Time and spatial backtests</text>
+  <text x="718" y="493" class="body">Saved models and calibration</text>
+  <rect x="32" y="563" width="596" height="121" rx="15" class="card"/>
+  <use href="#step" x="70" y="598"/><text x="70" y="604" class="num" style="fill:#fff">4</text>
+  <text x="106" y="605" class="title">Publish the planner and data</text>
+  <text x="106" y="637" class="body">GitHub Pages serves the app, grids and road tiles.</text>
+  <text x="106" y="663" class="body">Vercel also hosts the Next.js frontend.</text>
+  <rect x="694" y="563" width="354" height="121" rx="15" class="branch"/>
+  <text x="718" y="596" class="label" style="fill:#385f9a">OFFLINE ROAD DATA</text>
+  <path class="icon" d="M991 578l11-4 11 4 11-4v22l-11 4-11-4-11 4zM1002 574v22m11 4v-22"/>
+  <text x="718" y="634" class="body">OpenStreetMap road graphs</text>
+  <text x="718" y="660" class="body">Walking and driving tiles</text>
+  <rect x="32" y="719" width="596" height="181" rx="15" fill="#103e46"/>
+  <use href="#step" x="70" y="755"/><text x="70" y="761" class="num" style="fill:#fff">5</text>
+  <text x="106" y="762" class="title" style="fill:white">Plan the trip in the browser</text>
+  <text x="106" y="795" class="body" style="fill:#ecf8f7">Dijkstra finds the fastest path on local road tiles.</text>
+  <text x="106" y="822" class="body" style="fill:#ecf8f7">Compare departure times, then alternative routes.</text>
+  <path d="M106 844H600" stroke="#477178"/>
+  <text x="106" y="877" font-size="19" font-weight="bold" style="fill:#9ce9d6">MapLibre map · Timing advice · Pollution risk</text>
+  <rect x="694" y="719" width="354" height="181" rx="15" fill="#fff4e4" stroke="#e8c997"/>
+  <text x="718" y="755" class="label" style="fill:#8d500c">AFTER PUBLICATION</text>
+  <text x="718" y="792" class="title">Monitor live forecasts</text>
+  <text x="718" y="824" class="body">Match readings to predictions.</text>
+  <text x="718" y="850" class="body">Check drift, coverage and jobs.</text>
+  <text x="718" y="876" class="body">Flag problems in GitHub Issues.</text>
+</svg>
