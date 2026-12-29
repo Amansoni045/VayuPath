@@ -1,0 +1,60 @@
+import { test, expect } from "@playwright/test"
+
+test.use({ channel: "chrome", launchOptions: { args: ["--enable-unsafe-swiftshader"] } })
+test.setTimeout(100000)
+const check = expect.configure({ timeout: 30000 })
+
+const sites = {
+  Pages: "https://amansoni045.github.io/VayuPath/",
+  Vercel: "https://vayupathncr.vercel.app/"
+}
+
+for (const [site, url] of Object.entries(sites)) {
+  test(site + " live trip", async ({ page }) => {
+    const button = name => page.getByRole("button", { name, exact: true })
+    if (process.env.SIMULATE_OUTAGE === "yes" && site === "Pages") {
+      await page.route("**/roads/drive.json", route => route.abort())
+    }
+    await page.goto(url, { waitUntil: "domcontentloaded" })
+    await check(page.locator(".source")).toHaveText(/^(Live|Backup) ·/)
+    await check(page.locator(".pin.start")).toBeVisible()
+    await test.step("Search and confirm street", async () => {
+      await button("From Connaught Place").click()
+      await page.getByRole("searchbox").fill("Barakhamba")
+      await button("Barakhamba Road").click()
+      await button("Set start").click()
+      await check(button("From Barakhamba Road")).toBeVisible()
+      await check(button("To India Gate")).toBeVisible()
+    })
+
+    for (const mode of ["Walk", "Drive"]) {
+      await test.step(mode + " departure and route", async () => {
+        await button(mode).click()
+        await check(button(mode)).toHaveAttribute("aria-pressed", "true")
+        await check(page.locator(".duration")).toHaveText(/[1-9]\d* min.*km/)
+        const wait = page.getByLabel("Can wait", { exact: true })
+        const rows = page.locator(".times button")
+        await wait.selectOption("30")
+        await check(rows).toHaveCount(2)
+        await wait.selectOption("120")
+        await check(rows).toHaveCount(5)
+        const values = await rows.evaluateAll(buttons => buttons.map(row => ({
+          selected: row.getAttribute("aria-pressed") === "true",
+          pollution: Number(row.querySelector("b").textContent)
+        })))
+        const minimum = Math.min(...values.map(row => row.pollution))
+        expect(Number.isFinite(minimum) && minimum >= 0).toBe(true)
+        expect(values.find(row => row.selected)?.pollution).toBe(minimum)
+        await check(page.locator(".result h2")).toHaveText(/\d+:\d\d [AP]M/)
+        await rows.last().click()
+        await check(rows.last()).toHaveAttribute("aria-pressed", "true")
+        await button("Compare routes").click()
+        const fastest = page.locator(".route").first()
+        await check(fastest).toContainText(/Fastest\d+\.\d min/)
+        await check(fastest).toContainText(/Exposure \d+ · Range \d+–\d+/)
+        console.log(site, mode, await fastest.innerText())
+        await button("Departure times").click()
+      })
+    }
+  })
+}

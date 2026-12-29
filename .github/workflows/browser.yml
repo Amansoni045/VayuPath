@@ -1,0 +1,41 @@
+name: Live browser checks
+on:
+  workflow_dispatch:
+    inputs:
+      simulate_outage:
+        description: Block driving roads in the test browser for an email drill
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['tests_browser/**', '.github/workflows/browser.yml', 'frontend/api/browser-health.mjs']
+  schedule:
+    - cron: '13,43 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-browser
+  cancel-in-progress: false
+
+jobs:
+  planner:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: tests_browser
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Check live search, departure options and routes
+        run: npm test -- --retries=1
+        env:
+          SIMULATE_OUTAGE: ${{ inputs.simulate_outage && 'yes' || 'no' }}
