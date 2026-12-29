@@ -4,7 +4,7 @@
 
 VayuPath compares estimated PM₂.₅ exposure across departure times, then shows how much extra travel time a different route would cost. Plan a walk or drive in Delhi, Noida, Greater Noida, Ghaziabad, Gurugram or Faridabad.
 
-**[Open the live planner](https://amansoni045.github.io/VayuPath/)** · [Vercel mirror](https://vayupathncr.vercel.app/) · [Model card](MODEL_CARD.md) · [Run locally](#run-locally)
+**[Open the live planner](https://amansoni045.github.io/VayuPath/)** · [Vercel mirror](https://vayupathncr.vercel.app/) · [Technical case study](docs/technical-writeup.md) · [Model card](MODEL_CARD.md) · [Run locally](#run-locally)
 
 [![VayuPath comparing five departure times for a walk from Connaught Place to India Gate, with the route on a Delhi map](docs/figures/departure-planner.png)](https://amansoni045.github.io/VayuPath/)
 
