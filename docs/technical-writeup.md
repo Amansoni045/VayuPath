@@ -32,7 +32,7 @@ Neon lacked continuous station histories for the full set of research features. 
 
 CPCB averages have a different time basis from hourly observations. A separate Ridge model learned a correction to the weather-based median. In a [small archive comparison](04-routing.md#model-limitations), it reduced six-hour MAE from 72.8 to 35.0 µg/m³ but increased 24-hour MAE from 73.5 to 77.7. The pipeline applies the correction only at 1, 3 and 6 hours. Each horizon had just seven to nine test times, so the result needs validation in other seasons.
 
-## 3. Did the forecast beat a simple baseline?
+## 3. Historical backtest — did the forecast beat persistence?
 
 Only at one hour in the [December 2026 comparison](../MODEL_CARD.md#historical-station-performance). Persistence repeats the last available reading. On matched station-hours, the model achieved **29.0 versus 29.8 µg/m³** at one hour, but **61.8 versus 57.1** at six hours. Fresh readings clearly helped relative to an outage. The comparison with persistence showed how much value the model added beyond the reading itself.
 
@@ -40,7 +40,7 @@ Only at one hour in the [December 2026 comparison](../MODEL_CARD.md#historical-s
 
 ## 4. Why measure severe episodes separately?
 
-The one-hour interval contained **75.1%** of observations overall and only **56.6%** during hours at or above 250 µg/m³. In those severe hours the model underestimated concentration by 50.9 µg/m³ on average. Widening an interval can improve coverage while leaving that bias intact.
+In the December 2026 historical backtest, the one-hour interval contained **75.1%** of observations overall and only **56.6%** during hours at or above 250 µg/m³. In those severe hours the model underestimated concentration by 50.9 µg/m³ on average. Widening an interval can improve coverage while leaving that bias intact.
 
 The app displays a calibrated probability for a nearby station when inputs support it. A separate [warning simulation](08-episodes.md#primary-evaluation) groups repeated warnings into episodes. It rearms after three consecutive hours below the threshold without a warning. Gaps break the sequence.
 
@@ -55,6 +55,18 @@ These simulations measure warning behaviour. They cannot establish the calibrati
 [GitHub Actions](../.github/workflows/collect.yml) publishes forecasts and prepared road tiles. The browser loads a corridor between stops. If an unexplored road could still beat the fastest path under the speed assumptions, the [tile loader](../routing/tiles.mjs) expands the search and reuses the graph already in memory.
 
 The stopping rule bounds **travel time**. A slower, cleaner path could still exist outside the loaded tiles. The route comparison therefore covers the available network. For timing, the browser interpolates only cells touched by the fastest path, avoiding repeated work across the full grid.
+
+## 6. Live monitoring — how much warning did people have?
+
+The [29 December snapshot](../MODEL_CARD.md#live-evidence-and-limits) showed **78.8% coverage across 340 verified station-hours** using the first publication for each. Fresh inputs covered 86.7% of 158 observations and delayed inputs covered 79.3% of 246. Some station-hours appeared in both groups.
+
+Publication time changed the interpretation. Only **159** scored forecasts were available by the start of the target hour. All used two-hour-old readings. That subset covered 89.9% of observations and produced zero simulated false alerts. Including forecasts published during the hour brought the simulated false alert count to 12. With no verified severe episodes, this snapshot cannot tell us how often the system would miss a spike.
+
+## 7. Offline experiments — what did wider intervals buy?
+
+A [27–29 December replay](../MODEL_CARD.md#experimental-calibration) held 1,302 station-hours fixed and tested a separate interval adjustment for two-hour-old readings. Coverage rose from **75.3% to 84.3%**, while mean width grew from **84.7 to 103.5 µg/m³**. The point forecast stayed the same. We kept the production adjustment because the short replay did not establish that the extra width would be worthwhile across seasons.
+
+**PM10 quality check.** A separate diagnostic flagged hours when observed PM₂.₅ exceeded twice the same station’s PM10. We retained the readings and compared severe coverage with and without flagged hours. Missing PM10 left the hour unchecked. The flag identifies a mismatch for review. Using a measurement from the target hour as a forecast input would leak future information.
 
 ## What would justify a model change?
 

@@ -36,6 +36,8 @@ The exposure index sums **PM₂.₅ concentration × minutes** over road segment
 
 ## Forecast performance
 
+### Historical backtest · December 2026
+
 The training archive covers December 2025 through November 2026, with **299,791 unflagged station-hours across 55 reporting locations**. The December 2026 backtest below compared the deployed LightGBM models with persistence, which repeats the last available reading.
 
 | Forecast horizon | Station-hours | Model MAE ↓ | Persistence MAE ↓ | Interval coverage |
@@ -48,6 +50,14 @@ The training archive covers December 2025 through November 2026, with **299,791 
 MAE is mean absolute error in µg/m³. Lower is better. Coverage measures how often the calibrated interval contained the observed value, with a target of 80%. The model beat persistence only at one hour in this winter sample.
 
 **Severe pollution remains the main limitation.** When observed PM₂.₅ reached 250 µg/m³ or more, one-hour coverage fell to **56.6%**. The separate probability shown in the app describes severe pollution at a nearby monitor. It does not estimate the chance that a particular route is safe.
+
+### Live monitoring · 29 December 2026, 13:34 UTC
+
+The first published forecast for each of **340 verified station-hours** covered the observed PM₂.₅ value **78.8%** of the time. Coverage was **86.7%** with one-hour-old OpenAQ inputs and **79.3%** with two-hour-old inputs. These groups overlap and include forecasts published during the target hour. No severe episodes were verified, so live severe-event performance remains unknown.
+
+### Experimental calibration · offline only
+
+In a [matched replay](MODEL_CARD.md#experimental-calibration), a separate adjustment for two-hour-old readings raised coverage from 75.3% to 84.3% but widened intervals by 22%. The live planner still uses the original adjustment.
 
 [Model card and fallback results](MODEL_CARD.md) · [Forecast maps and station analysis](docs/figures/README.md) · [Live monitoring runs](https://github.com/Amansoni045/VayuPath/actions/workflows/monitor.yml)
 

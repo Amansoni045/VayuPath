@@ -1,6 +1,6 @@
 # VayuPath model card
 
-**Reviewed 28 December 2026 · [Code revision 0556384](https://github.com/Amansoni045/VayuPath/tree/0556384) · [Live planner](https://amansoni045.github.io/VayuPath/)**
+**Reviewed 29 December 2026 · [Production reference f4929c4](https://github.com/Amansoni045/VayuPath/tree/f4929c4) · [Live planner](https://amansoni045.github.io/VayuPath/)**
 
 VayuPath estimates outdoor PM₂.₅ to help people compare departure times and walking or driving routes in Delhi, Noida, Greater Noida, Ghaziabad, Gurugram and Faridabad.
 
@@ -58,15 +58,39 @@ The small number of distinct issue times limits confidence across seasons. Compa
 
 The station tables use the December calibration replay in `data/live_validation_dec26`. The CPCB comparison uses `data/cpcb_validation_dec26/archive_holdout.csv`. These local datasets are excluded from the repository.
 
-## Severe episodes and route estimates
+## Historical severe episodes and route estimates
 
 - **Station warnings.** In the [October–November 2026 development replay](docs/08-episodes.md), the filtered neighbour rule detected 850 of 969 severe episodes, missed 119 and produced 1,141 unmatched notifications. Recall was 87.7% and precision was 42.7%. Persistence detected 635 episodes with 269 unmatched notifications. Matching requires overlap and can credit a late warning. These figures describe a simulated rule, separate from the probability displayed to users.
 - **Route intervals.** In the [12–22 December route replay](docs/04-routing.md), OpenAQ-based intervals covered 79.96% of walking and 80.25% of driving exposure estimates. The reference used interpolated monitor observations. Both sides share spatial smoothing, and these dates informed calibration choices. Personal exposure remains unverified.
 
 ## Live evidence and limits
 
-At **20:01 UTC on 28 December 2026**, the [live station report](vayupath/ml/live_accuracy.py) contained 264 distinct station-hours, 48 with a one-hour reporting delay and 216 with a two-hour delay. **None had verified outcomes yet.** Live coverage, missed episodes, false alarms and probability error were therefore unknown. The two-hour risk model is separate from the CPCB and weather fallbacks for concentration forecasts.
+**Snapshot taken 29 December 2026 at 13:34 UTC.** The [30-day station report](vayupath/ml/live_accuracy.py) scores one-hour intervals against verified observations. Fresh and fallback here refer to the age of OpenAQ readings. Both differ from the CPCB and weather-only outage tests above.
+
+| OpenAQ input | Saved | Awaiting verification | Scored | Coverage | Simulated false alerts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh · 1 h delay | 332 | 174 | 158 | 86.7% | 0 |
+| Fallback · 2 h delay | 774 | 528 | 246 | 79.3% | 12 |
+| First publication per station-hour | 967 | 627 | 340 | 78.8% | 12 |
+
+A station-hour can appear in both delay groups. The combined row keeps the earliest publication. The groups cover different samples, so their coverage gap cannot establish the effect of delay.
+
+**Lead time matters.** The totals include forecasts published during the target hour. Only 159 scored forecasts were available by the start of that hour. All used two-hour-old inputs, with 89.9% coverage and zero simulated false alerts.
+
+**No severe episodes were observed in the scored sample.** Severe coverage and episode recall remain unknown. All 12 simulated notifications were unmatched. The simulation applies a fixed neighbour rule to logged forecasts and does not count messages sent to users.
 
 The [monitor](vayupath/ml/monitor.py) checks freshness, pipeline failures, distribution shifts and accuracy as verified observations arrive. January 2027 IST is [reserved for forward validation](docs/08-episodes.md). No results from that window are included.
 
 Station readings can arrive late or be revised. A kilometre-scale map can miss roadside peaks, and nearby streets may share the same estimate. The route index cannot establish inhaled dose, a safe travel time or a health benefit.
+
+## Experimental calibration
+
+**Offline replay, 27–29 December 2026 UTC.** Both reporting delays were tested on the same 1,302 station-hours, including 155 severe observations. The candidate changes only the one-hour interval adjustment for two-hour-old OpenAQ readings. Width is the mean upper bound minus lower bound in µg/m³.
+
+| Input and adjustment | Coverage | Severe coverage | Mean width |
+| --- | ---: | ---: | ---: |
+| Fresh · unchanged | 82.8% | 94.2% | 84.4 |
+| Fallback · production adjustment | 75.3% | 91.0% | 84.7 |
+| Fallback · experimental adjustment | 84.3% | 94.2% | 103.5 |
+
+The candidate increased mean width by 22% without changing point estimates. The short replay may overlap live monitoring dates. It is neither an independent holdout nor evidence of improved live detection. The candidate remains undeployed.
