@@ -56,3 +56,13 @@ Run `node routing/partition.mjs` from the project root with the combined walking
 Each directed road belongs to its start tile. Border nodes keep the same ID across files. The browser loads a corridor first, then checks whether a missing tile could offer a faster path. This lower bound uses regional distance scales and the current speed caps (4.8 and 60 km/h). Revisit those assumptions before changing regions or speeds. Exposure comparisons search only the roads loaded for that trip. Street-name search remains concentrated in Central Delhi. The city shortcuts are sample points.
 
 Run `node --test routing/test-routing.mjs`. The [archived tile benchmark](https://github.com/Amansoni045/VayuPath/tree/cc7db1770dd639e5a7ac76e58c7051b8bf18bed6/routing/benchmark-tiles.mjs) uses the same historical forecast for both graphs. Local file timings exclude network and rendering. The full build excludes route search, while the tiled time includes fastest-path search.
+
+## Live browser monitoring
+
+[Live browser checks](https://github.com/Amansoni045/VayuPath/actions/workflows/browser.yml) opens Pages and Vercel in headless Chrome. It searches for Barakhamba Road, confirms the map pin and plans a trip to India Gate. For walking and driving it compares the 30-minute and two-hour windows, verifies that the recommended row has the lowest displayed PM₂.₅, previews a later departure and checks route duration and exposure ranges. A valid backup forecast is accepted. Historical replay cannot pass this check.
+
+To run against both public sites with Node.js 22 and Google Chrome installed, use `cd tests_browser && npm ci && npm test`. These checks exercise a single trip. They do not validate forecast accuracy or every road in NCR.
+
+The external scheduler dispatches the workflow every 15 minutes, with a GitHub cron backup. Failed tests get one retry. The [Vercel health endpoint](https://vayupathncr.vercel.app/api/browser-health) reports HTTP 503 when the latest completed main run failed, started over 45 minutes ago or cannot be verified. The endpoint reads public GitHub run metadata without credentials. A separate cron-job.org check polls it every five minutes and emails the account owner on failure and recovery. An outage of GitHub or Vercel can also trigger the alert.
+
+For an alert drill, manually run the workflow with `simulate_outage` checked. This blocks the driving manifest only inside the Pages test browser. Wait for the failure email, then run again with the box unchecked to verify recovery. If an unexpected alert arrives, open the failed run and check which site and step failed before changing the application.

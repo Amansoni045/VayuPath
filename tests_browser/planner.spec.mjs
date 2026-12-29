@@ -27,6 +27,7 @@ for (const [site, url] of Object.entries(sites)) {
       await check(button("To India Gate")).toBeVisible()
     })
 
+    let walkingMinutes
     for (const mode of ["Walk", "Drive"]) {
       await test.step(mode + " departure and route", async () => {
         await button(mode).click()
@@ -39,19 +40,27 @@ for (const [site, url] of Object.entries(sites)) {
         await wait.selectOption("120")
         await check(rows).toHaveCount(5)
         const values = await rows.evaluateAll(buttons => buttons.map(row => ({
+          time: row.querySelector("span").textContent,
           selected: row.getAttribute("aria-pressed") === "true",
           pollution: Number(row.querySelector("b").textContent)
         })))
         const minimum = Math.min(...values.map(row => row.pollution))
         expect(Number.isFinite(minimum) && minimum >= 0).toBe(true)
-        expect(values.find(row => row.selected)?.pollution).toBe(minimum)
-        await check(page.locator(".result h2")).toHaveText(/\d+:\d\d [AP]M/)
+        const best = values.find(row => row.selected)
+        expect(best?.pollution).toBe(minimum)
+        const title = page.locator(".result h2")
+        await check(title).toHaveText(/\d+:\d\d [AP]M/)
+        await check(title).toContainText(best.time)
         await rows.last().click()
         await check(rows.last()).toHaveAttribute("aria-pressed", "true")
         await button("Compare routes").click()
         const fastest = page.locator(".route").first()
         await check(fastest).toContainText(/Fastest\d+\.\d min/)
         await check(fastest).toContainText(/Exposure \d+ · Range \d+–\d+/)
+        const minutes = parseFloat(await fastest.locator(".row b").last().innerText())
+        expect(minutes).toBeGreaterThan(0)
+        if (mode === "Walk") walkingMinutes = minutes
+        else expect(minutes).toBeLessThan(walkingMinutes)
         console.log(site, mode, await fastest.innerText())
         await button("Departure times").click()
       })
