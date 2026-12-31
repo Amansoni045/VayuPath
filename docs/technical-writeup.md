@@ -12,7 +12,7 @@ The planner now compares departure times first. It keeps the path fixed, include
 
 ## 1. Was the routing algorithm broken?
 
-The [route search](../routing/routes.mjs) uses Dijkstra twice. The first search minimizes travel time. At the cleanest slider setting, the second minimizes the sum of **segment minutes × estimated PM₂.₅**. If concentration is constant, both objectives rank paths identically. Even a cleaner road can lose its advantage if it takes longer.
+The [route search](../routing/routes.mjs) uses Dijkstra with two objectives. The first search minimizes travel time. At the lowest-exposure slider setting, the second minimizes the sum of **segment minutes × estimated PM₂.₅**. If concentration is constant, both objectives rank paths identically. Even a cleaner road can lose its advantage if it takes longer.
 
 The [November replay](04-routing.md#why-the-estimated-savings-are-small) examined individual junctions. On the 1 km grid, **89.49% of walking junctions** with multiple destinations assigned the same concentration to every outgoing road. Three experiments tested whether changing the model would change the route.
 
@@ -67,6 +67,48 @@ Publication time changed the interpretation. Only **159** scored forecasts were 
 A [27–29 December replay](../MODEL_CARD.md#experimental-calibration) held 1,302 station-hours fixed and tested a separate interval adjustment for two-hour-old readings. Coverage rose from **75.3% to 84.3%**, while mean width grew from **84.7 to 103.5 µg/m³**. The point forecast stayed the same. We kept the production adjustment because the short replay did not establish that the extra width would be worthwhile across seasons.
 
 **PM10 quality check.** A separate diagnostic flagged hours when observed PM₂.₅ exceeded twice the same station’s PM10. We retained the readings and compared severe coverage with and without flagged hours. Missing PM10 left the hour unchecked. The flag identifies a mismatch for review. Using a measurement from the target hour as a forecast input would leak future information.
+
+## 8. What changed after user testing?
+
+Nine people responded to the first survey, six on phones and three on laptops or desktops. Eight rated the departure suggestion very useful. The average overall rating was **4.22/5**, but the task results revealed where people needed help.
+
+| Task | Completed independently | Needed help | Tried but could not finish | Did not try |
+| --- | ---: | ---: | ---: | ---: |
+| Set both stops | 6 | 2 | 0 | 1 |
+| Find the suggested departure | 6 | 3 | 0 | 0 |
+| Compare routes | 4 | 3 | 1 | 1 |
+
+Four written responses highlighted two problems. Identical paths made comparison feel pointless, and users struggled to interpret the pollution numbers. Only three respondents described the severe pollution probability as clear. The other six found it somewhat clear.
+
+### Make the alternative useful
+
+The start and destination fields now advertise search. Users can open route comparison directly below the departure chart. The map pairs a solid green line for the fastest route with a dashed purple line for the alternative.
+
+When both objectives select the same path at full exposure preference, the [planner](../frontend/lib/planner.js) tries [one additional search](../routing/routes.mjs). It increases the search cost of edges on the fastest path by 35%. The candidate must avoid edges accounting for at least 20% of the fastest path’s travel time and take at most 35% longer. These thresholds are design choices. The planner calculates displayed minutes and exposure using the original edge times. If the detour increases exposure, the comparison says so. If no candidate qualifies, the interface explains why it shows one route.
+
+### Explain the numbers where people use them
+
+The [results panel](../frontend/components/Results.jsx) shows average PM₂.₅, duration and cumulative exposure with units. For example, 20 minutes at 100 µg/m³ gives 2,000 µg·min/m³. A 30-minute detour at 80 µg/m³ gives 2,400 µg·min/m³. **The air is cleaner on average, yet estimated exposure rises by 20%.**
+
+The station card translates a probability such as 26% into an expectation of roughly 26 severe hours out of 100 similar hours at that station. It identifies the forecast window and observation time. The header separately shows when the forecast was issued, so a recent forecast can still disclose a delayed reading.
+
+These survey results describe the original interface. A follow-up study should repeat the same tasks and ask users to explain the probability in their own words. The effect of the redesign on independent completion remains unmeasured.
+
+## 9. How do we detect a broken trip?
+
+A homepage can return HTTP 200 while a missing road file prevents routing. The operational checks cover three failure modes.
+
+| Check | What it detects | Response |
+| --- | --- | --- |
+| Public resources, every five minutes | Unreachable deployments, walking or driving manifests, or forecast file | cron-job.org emails the maintainer on failure and recovery. |
+| [Browser journey](../tests_browser/planner.spec.mjs), every 15 minutes | Broken search, map pin, departure selection or route results | [GitHub Actions](../.github/workflows/browser.yml) retries a failed test once. GitHub cron backs up the external trigger. |
+| [Browser health endpoint](../frontend/api/browser-health.mjs), every five minutes | Failed, missing, stale or unverifiable workflow result | Vercel returns HTTP 503 and cron-job.org sends an email. A return to HTTP 200 triggers a recovery email. |
+
+On both deployments, Playwright searches for Barakhamba Road and confirms the start pin for a trip to India Gate. For walking and driving, it checks that 30 minutes of flexibility gives two options and two hours gives five. It verifies that the recommendation matches the lowest displayed PM₂.₅ on the fixed path, previews a later departure and checks the route duration and exposure range. A valid backup forecast is acceptable. Historical replay cannot satisfy the live check.
+
+**Testing the alert path.** During a [controlled failure](https://github.com/Amansoni045/VayuPath/actions/runs/52595316402), the test browser blocked the driving manifest on Pages only. The Pages test failed and Vercel passed. The maintainer received the failure email and a recovery email after a [successful run](https://github.com/Amansoni045/VayuPath/actions/runs/52595742828). Public road files remained available throughout the drill.
+
+The health endpoint requires a successful latest completed main-branch run created less than 45 minutes ago. An alert can also indicate that GitHub or Vercel is unavailable. This journey samples one trip. [Forecast freshness and model monitoring](../vayupath/alerts.py) remain separate checks.
 
 ## What would justify a model change?
 

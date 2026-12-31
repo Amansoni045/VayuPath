@@ -14,11 +14,17 @@ VayuPath compares estimated PM₂.₅ exposure across departure times, then show
 
 1. Pick two landmarks or place pins on the map. Choose **Walk** or **Drive**.
 2. Set **Leave at** and **Can wait**. Departure times are compared on the fastest path so you can see the effect of timing alone.
-3. Open **Compare routes** and move the slider toward **Cleaner**. Toggle **Air quality** to see how the estimated pollution varies along the trip.
+3. Select **Compare routes** at your chosen time. Move the slider toward **Lower exposure**. The solid green line shows the fastest route. A dashed purple line marks an alternative when available. Check whether the detour increases or reduces exposure.
 
 ![Driving from Connaught Place to Ghaziabad with the PM₂.₅ layer on, showing the fastest route and a lower-exposure alternative](docs/figures/route-comparison.png)
 
-*In this example, the alternative added 1.3 minutes for an estimated 2.2% reduction. The prediction ranges overlap, so the difference is uncertain. Both screenshots were captured from the live site on 29 December 2026 IST.*
+*In this example, the alternative added 1.3 minutes for an estimated 2.2% reduction. The prediction ranges overlap, so the difference is uncertain. Both screenshots show the 29 December 2026 interface, before the feedback update.*
+
+## What users told us
+
+In the first usability survey, **8 of 9 respondents** found the suggested departure time very useful, but only **4 of 9** compared routes without help. The average rating was **4.22/5**.
+
+The planner now puts route comparison beside the departure recommendation, shows average PM₂.₅ alongside travel time and explains severe pollution probabilities in terms of similar hours. It also distinguishes the forecast issue time from the station reading time. [Survey findings and design decisions](docs/technical-writeup.md#8-what-changed-after-user-testing) describe what still needs retesting.
 
 ## Why departure time comes first
 
@@ -67,6 +73,12 @@ In a [matched replay](MODEL_CARD.md#experimental-calibration), a separate adjust
 
 The [hourly workflow](.github/workflows/collect.yml) verifies versioned [forecast assets](https://github.com/Amansoni045/VayuPath/releases/tag/planner-assets-v1) and [road tiles](https://github.com/Amansoni045/VayuPath/releases/tag/road-assets-v2) before publishing. The browser fetches nearby tiles and computes routes locally. It switches to a valid standby forecast if inputs expire early. Historical replay is opt-in.
 
+### Can a visitor complete a trip?
+
+Every 15 minutes, cron-job.org triggers [Playwright checks](https://github.com/Amansoni045/VayuPath/actions/workflows/browser.yml) on GitHub Pages and Vercel. Chrome searches for Barakhamba Road, plans a walk and a drive to India Gate, and checks the suggested time and route estimates.
+
+Every five minutes, cron-job.org checks site and data availability and polls the [browser test status](https://vayupathncr.vercel.app/api/browser-health). The maintainer receives failure and recovery emails. A [controlled road data failure](docs/technical-writeup.md#9-how-do-we-detect-a-broken-trip) verified both notifications.
+
 ### Tech stack
 
 | Layer | Tools and responsibilities |
@@ -107,6 +119,21 @@ node --test routing/test-routing.mjs
 ```
 
 The test suites use local fixtures and synthetic examples. The offline road builder needs OSMnx, while the browser only needs the prepared road tiles.
+
+</details>
+
+<details>
+<summary><strong>Run the live browser checks</strong></summary>
+
+With Node.js 22 and Google Chrome installed, run these commands from the repository root.
+
+```sh
+cd tests_browser
+npm ci
+npm test
+```
+
+The tests use both public deployments. Set `MOBILE=yes` to repeat the trip at a phone-sized viewport. See [browser monitoring](docs/05-frontend.md#live-browser-monitoring) for the alert drill.
 
 </details>
 
