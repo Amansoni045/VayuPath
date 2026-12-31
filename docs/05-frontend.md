@@ -47,7 +47,11 @@ Select From or To to search landmarks and roads, or enter latitude, longitude. A
 
 The street index in `frontend/lib/streets.json` contains public road names and geometry derived from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). To regenerate it from the OSMnx Central Delhi downloads in `cache/`, run `python -m vayupath.street_names`. Location queries run in the browser. No external address search key is needed.
 
-The live header shows current IST from the device clock. Forecast issue time and input age appear in How it works. Replay uses its historical timestamp.
+The live header shows the forecast issue time in IST. The station card shows the observation time separately because readings can arrive late. Replay uses its historical timestamp.
+
+## Comparing distinct routes
+
+When the lowest-exposure path matches the fastest path at full preference, the planner tries a second search with a 35% penalty on shared edges. It shows a dashed comparison route only if at least 20% of the fastest path by time is avoided and the detour takes at most 35% longer. These are display heuristics. Both durations and exposure use the original, unpenalized minutes. The comparison can show higher exposure. The suggested departure still uses the fastest path.
 
 ## Six-city road tiles
 

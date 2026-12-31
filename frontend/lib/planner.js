@@ -1,5 +1,5 @@
 import { nearestNode } from "../../routing/graph.mjs"
-import { fastestRoute, compareRoutes } from "../../routing/routes.mjs"
+import { fastestRoute, compareRoutes, differentRoute } from "../../routing/routes.mjs"
 import { departureOptions } from "../../routing/forecast.mjs"
 
 export const places = [
@@ -36,5 +36,16 @@ export function compareTrip(graph, trip, forecast, preference) {
   const { fastest, alternative } = comparison
   const same = alternative && fastest.edges.length === alternative.edges.length &&
     fastest.edges.every((edge, i) => edge === alternative.edges[i])
+  if (same && preference === 100 && fastest.exposure) {
+    const other = differentRoute(graph, trip.from, trip.to, fastest, forecast)
+    if (other) {
+      const baseline = fastest.exposure.estimate
+      return {
+        fastest, alternative: other, detour: true,
+        extraMinutes: other.minutes - fastest.minutes,
+        savedPercent: baseline > 0 ? 100 * (1 - other.exposure.estimate / baseline) : null
+      }
+    }
+  }
   return { ...comparison, same }
 }

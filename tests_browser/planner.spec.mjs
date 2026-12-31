@@ -4,19 +4,21 @@ test.use({ channel: "chrome", launchOptions: { args: ["--enable-unsafe-swiftshad
 test.setTimeout(100000)
 const check = expect.configure({ timeout: 30000 })
 
-const sites = {
+const sites = process.env.PLANNER_URL ? { Preview: process.env.PLANNER_URL } : {
   Pages: "https://amansoni045.github.io/VayuPath/",
   Vercel: "https://vayupathncr.vercel.app/"
 }
 
 for (const [site, url] of Object.entries(sites)) {
   test(site + " live trip", async ({ page }) => {
+    if (process.env.MOBILE === "yes") await page.setViewportSize({ width: 375, height: 812 })
     const button = name => page.getByRole("button", { name, exact: true })
     if (process.env.SIMULATE_OUTAGE === "yes" && site === "Pages") {
       await page.route("**/roads/drive.json", route => route.abort())
     }
     await page.goto(url, { waitUntil: "domcontentloaded" })
     await check(page.locator(".source")).toHaveText(/^(Live|Backup) ·/)
+    await page.locator("#trip-map").scrollIntoViewIfNeeded()
     await check(page.locator(".pin.start")).toBeVisible()
     await test.step("Search and confirm street", async () => {
       await button("From Connaught Place").click()
@@ -53,7 +55,13 @@ for (const [site, url] of Object.entries(sites)) {
         await check(title).toContainText(best.time)
         await rows.last().click()
         await check(rows.last()).toHaveAttribute("aria-pressed", "true")
-        await button("Compare routes").click()
+        if (site === "Preview") await page.locator(".compareLink").click()
+        else await button("Compare routes").click()
+        if (site === "Preview") {
+          await check(page.locator(".route").first()).toContainText("Average PM₂.₅")
+          await check(page.locator(".routes")).toContainText("Exposure adds up")
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        }
         const fastest = page.locator(".route").first()
         await check(fastest).toContainText(/Fastest\d+\.\d min/)
         await check(fastest).toContainText(/Exposure \d+ · Range \d+–\d+/)

@@ -57,3 +57,16 @@ export function compareRoutes(graph, start, end, forecast, preference = 1, path 
   const extraMinutes = alternative ? alternative.minutes - fastest.minutes : null
   return { fastest, alternative, extraMinutes, savedPercent }
 }
+
+export function differentRoute(graph, start, end, fastest, forecast) {
+  const original = new Set(fastest.edges)
+  const candidate = shortestPath(graph, start, end, edge => {
+    if (!forecast.cells[edge.cell]) return Infinity
+    return edge.minutes * (original.has(edge) ? 1.35 : 1)
+  })
+  if (!candidate || candidate.minutes > fastest.minutes * 1.35) return null
+  const shared = candidate.edges.reduce((sum, edge) =>
+    sum + (original.has(edge) ? edge.minutes : 0), 0)
+  if (shared > fastest.minutes * 0.8) return null
+  return { ...candidate, exposure: exposure(candidate, forecast) }
+}

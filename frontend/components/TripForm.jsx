@@ -8,7 +8,7 @@ export default function TripForm({ stops, setStops, mode, setMode, openSearch, s
       {stops.map((stop, i) => <button key={i} className="location" onClick={() => openSearch(i)}
         aria-label={(i ? "To " : "From ") + stop.name} aria-haspopup="dialog" title={stop.name}>
         {i ? <MapPin className="destination" size={21} /> : <i className="origin" />}
-        <span>{i ? "To" : "From"}</span>
+        <span>{i ? "To · Search" : "From · Search"}</span>
         <strong>{stop.name}</strong><ChevronDown size={15} />
       </button>)}
       <button className="swap" title="Reverse trip" aria-label="Reverse trip" onClick={() => {

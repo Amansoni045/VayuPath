@@ -219,7 +219,7 @@ export default function TripMap({ graph, layout, forecast, comparison, points, s
       <b>{minutes} min</b> · {(distance/1000).toFixed(1)} km
       <span>{clock(forecast.departure)} → {clock(new Date(+forecast.departure + minutes * 60000))}</span>
     </div>}
-    {!candidate && routes && comparison?.alternative && !comparison.same && <div className="key">Fastest <b>Alternative</b></div>}
+    {!candidate && routes && comparison?.alternative && !comparison.same && <div className="key">━ Fastest <b>┄ Alternative</b></div>}
     {!candidate && showAir && forecast && <div className="legend">
       <strong>PM₂.₅ · µg/m³</strong>
       <span>{hover ? cell ? Math.round(cell.estimate) + " at cursor" : "No estimate" : "1 km grid"}</span>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { exposure, nearbyRisk, chanceLabel, cellIndex, departureOffsets, departureOptions, hourlyForecast, forecastAt, forecastAge, pollutionAlert, liveReady, activeForecast } from "./forecast.mjs"
 import { buildGraph, nearestNode } from "./graph.mjs"
 import { MinQueue } from "./queue.mjs"
-import { compareRoutes } from "./routes.mjs"
+import { compareRoutes, differentRoute } from "./routes.mjs"
 import { loadTripGraph, nearbyKeys, tileKey } from "./tiles.mjs"
 
 const layout = { origin_lon_lat: [77, 28], step_lon_lat: [0.01, 0.01], width: 2, height: 1 }
@@ -406,4 +406,25 @@ test("a trip entirely outside coverage loads no road tiles", async () => {
   const outside = [[72, 21], [72.01, 21]]
   const empty = await loadTripGraph("drive", outside, layout, [tileKey(nodes[0])], () => assert.fail())
   assert.equal(nearestNode(empty, outside[0]), null)
+})
+
+test("a different road can be slower and have higher exposure", () => {
+  const air = forecastAt(grids(), 0)
+  const network = buildGraph({ nodes, roads: [roads[0], ...roads.slice(1).map(road =>
+    [road[0], road[1], 550, 30, "secondary", nodes[0], []])] }, layout)
+  const { fastest } = compareRoutes(network, 0, 2, air)
+  const other = differentRoute(network, 0, 2, fastest, air)
+  assert.deepEqual(other.edges.map(edge => edge.to), [1, 2])
+  assert.ok(other.exposure.estimate > fastest.exposure.estimate)
+  assert.equal(other.minutes, 2.2)
+})
+
+test("skip long detours, identical routes and roads without forecast data", () => {
+  const air = forecastAt(grids(), 0)
+  const { fastest } = compareRoutes(graph, 0, 2, air)
+  assert.equal(differentRoute(graph, 0, 2, fastest, air), null)
+  const network = buildGraph({ nodes, roads: [roads[0]] }, layout)
+  const only = compareRoutes(network, 0, 2, air).fastest
+  assert.equal(differentRoute(network, 0, 2, only, air), null)
+  assert.equal(differentRoute(network, 0, 2, only, { cells: [] }), null)
 })

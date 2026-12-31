@@ -9,7 +9,7 @@ export default function Guide({ first, now, replay, standby, toggleReplay }) {
   return <>
     <div className="source">
       <span className={status === "Live" ? "live" : ""} />
-      {status}{first && " · " + clock(new Date(replay ? first.issue_utc : now)) + " IST"}
+      {status}{first && " · " + (replay ? "" : "Issued ") + clock(new Date(first.issue_utc)) + " IST"}
     </div>
     <button className="help" aria-label="How it works and data sources" onClick={() => dialog.current.showModal()}>
       <CircleHelp size={18} /><span>How it works</span>

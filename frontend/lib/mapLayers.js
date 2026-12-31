@@ -15,12 +15,12 @@ export function addLayers(map) {
     ["glow", "fastest", "#143f66", 14, 10],
     ["outline", "fastest", "#ffffff", 10, 0],
     ["fastest", "fastest", "#06776e", 6, 0],
-    ["border", "alternative", "#ffffff", 8, 0],
     ["alternative", "alternative", "#6254c6", 5, 0]
   ]) {
+    const dash = source === "alternative" ? { "line-dasharray": [2, 2] } : {}
     map.addLayer({
       id, source, type: "line", layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": color, "line-width": width, "line-blur": blur }
+      paint: { ...dash, "line-color": color, "line-width": width, "line-blur": blur }
     })
   }
 }
