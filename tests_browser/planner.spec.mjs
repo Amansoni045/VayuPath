@@ -18,6 +18,7 @@ for (const [site, url] of Object.entries(sites)) {
     }
     await page.goto(url, { waitUntil: "domcontentloaded" })
     await check(page.locator(".source")).toHaveText(/^(Live|Backup) ·/)
+    await check(button("Compare routes")).toBeVisible()
     await page.locator("#trip-map").scrollIntoViewIfNeeded()
     await check(page.locator(".pin.start")).toBeVisible()
     await test.step("Search and confirm street", async () => {
